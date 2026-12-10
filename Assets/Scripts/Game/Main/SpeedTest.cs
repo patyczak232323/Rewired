@@ -16,7 +16,7 @@ namespace DLS.Game
 	// simulating, because there is one simulation engine.
 	public static class SpeedTest
 	{
-		const double WarmUpSeconds = 3;
+		const double WarmUpSeconds = 4;
 		const double MeasureSeconds = 2;
 
 		static Thread thread;
@@ -61,7 +61,7 @@ namespace DLS.Game
 		static void Run(string[] names, string[] projects, string[][] chips, string device)
 		{
 			StringBuilder lines = new();
-			lines.AppendLine($"{"steps/s",-8}{"CPU",10}{"GPU",10}");
+			lines.AppendLine($"{"steps/s",-8}{"CPU",8}{"GPU",8}{"GPU ALL",9}");
 			try
 			{
 				for (int i = 0; i < names.Length && !stop; i++)
@@ -72,10 +72,11 @@ namespace DLS.Game
 					ChipLibrary library = new(descriptions, Array.Empty<ChipDescription>(), BuiltinChipCreator.CreateAllBuiltinChipDescriptions());
 
 					report = lines + $"{names[i]}...";
-					string cpu = Measure(root, library, string.Empty);
-					string gpu = device.Length == 0 ? "none" : Measure(root, library, device);
+					string cpu = Measure(root, library, string.Empty, false);
+					string gpu = Measure(root, library, device, false);
+					string all = Measure(root, library, device, true);
 					if (stop) break;
-					lines.AppendLine($"{names[i],-8}{cpu,10}{gpu,10}");
+					lines.AppendLine($"{names[i],-8}{cpu,8}{gpu,8}{all,9}");
 				}
 
 				if (!stop)
@@ -92,16 +93,18 @@ namespace DLS.Game
 			{
 				RewiredEngine.Reset();
 				GpuSimulator.SelectedDevice = Main.ActiveAppSettings.GpuSimulationDevice;
+				GpuSimulator.EveryGate = Main.ActiveAppSettings.GpuSimulationEveryGate;
 			}
 		}
 
-		static string Measure(ChipDescription description, ChipLibrary library, string device)
+		static string Measure(ChipDescription description, ChipLibrary library, string device, bool everyGate)
 		{
 			RewiredEngine.Reset();
 			SimChip root = RewiredEngine.BuildChip(description, library);
 			DevPinInstance[] inputs = description.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
 			DevPinInstance clock = inputs.FirstOrDefault(p => p.Name == "CLK");
 			GpuSimulator.SelectedDevice = device;
+			GpuSimulator.EveryGate = everyGate;
 			RewiredEngine.StepsPerClockTransition = 1;
 
 			int step = 0;

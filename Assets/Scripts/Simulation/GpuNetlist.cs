@@ -11,7 +11,7 @@ namespace DLS.Simulation
 	// Every distinct signal has a slot in one uint array, in the PinState format.
 	internal sealed class GpuNetlist
 	{
-		// Numbers shared with the kernel (simulate_step.comp).
+		// Numbers shared with the programs for the card (simulate_step.comp, sweep.comp).
 		public enum Op
 		{
 			Nand = 0, // A & B
@@ -68,7 +68,8 @@ namespace DLS.Simulation
 		readonly Dictionary<uint, int> constants = new();
 		readonly HashSet<SimPin> resolving = new();
 
-		public GpuNetlist(SimChip root)
+		// mergeNands: join chains of NANDs into cones (see MergeNands).
+		public GpuNetlist(SimChip root, bool mergeNands)
 		{
 			Collect(root, false);
 
@@ -116,7 +117,7 @@ namespace DLS.Simulation
 			// Pins nothing above asked for (e.g. an unused chip's inputs, root outputs).
 			foreach (SimPin pin in allPins) Resolve(pin);
 
-			MergeNands();
+			if (mergeNands) MergeNands();
 			BuildFanout();
 			BuildPinIndex();
 			drivers.Clear();

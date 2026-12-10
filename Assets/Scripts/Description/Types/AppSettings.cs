@@ -100,6 +100,9 @@ namespace DLS.Description
 
 		// Experimental: the graphics card that simulates circuits; empty for the processor.
 		public string GpuSimulationDevice;
+
+		// Let it evaluate every gate at every gate delay, instead of following the changes.
+		public bool GpuSimulationEveryGate;
 		public ShortcutBinding[] KeyBindings;
 
 		// Example projects that came with Rewired and were already copied into the projects

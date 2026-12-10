@@ -343,19 +343,21 @@ namespace DLS.Simulation
 			}
 		}
 
-		// One pass of a run: the program with its constant 1 set to Constant, in as many work
-		// groups as three words of buffer Indirect say from word Offset (one if Indirect < 0).
+		// One pass of a run: the program with its constant 1 set to Constant, in Groups work
+		// groups, or as many as three words of buffer Indirect say from word Offset.
 		public readonly struct Pass
 		{
 			public readonly int Constant;
 			public readonly int Indirect;
 			public readonly int Offset;
+			public readonly int Groups;
 
-			public Pass(int constant, int indirect = -1, int offset = 0)
+			public Pass(int constant, int indirect = -1, int offset = 0, int groups = 1)
 			{
 				Constant = constant;
 				Indirect = indirect;
 				Offset = offset;
+				Groups = groups;
 			}
 		}
 
@@ -493,7 +495,7 @@ namespace DLS.Simulation
 							Pass pass = runs[i][k];
 							if (k > 0) Wait(command);
 							bindPipeline(command, 1, pipelines[pass.Constant]);
-							if (pass.Indirect < 0) dispatch(command, 1, 1, 1);
+							if (pass.Indirect < 0) dispatch(command, (uint)pass.Groups, 1, 1);
 							else dispatchIndirect(command, buffers[pass.Indirect], (ulong)pass.Offset * 4);
 						}
 
@@ -586,7 +588,7 @@ namespace DLS.Simulation
 					Thread.SpinWait(20);
 				}
 
-				int result = waitForFence(device, 1, ref fence, 1, 10_000_000_000);
+				int result = waitForFence(device, 1, ref fence, 1, 60_000_000_000);
 				if (result == 2) throw new TimeoutException("the graphics card did not answer");
 				Check(result, "vkWaitForFences");
 			}

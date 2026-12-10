@@ -444,19 +444,26 @@ namespace DLS.Graphics
 		}
 
 
-		// The wheel lists the processor, then the graphics cards that can simulate.
+		// The wheel lists the processor, then the graphics cards that can simulate, each in both ways.
 		static void DrawSimulationSetting(DrawSettings.UIThemeDLS theme, string[] devices, Vector2 pos, float right, Vector2 size)
 		{
 			UI.DrawText("Simulation", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 
-			string[] options = new string[devices.Length + 1];
+			string[] options = new string[devices.Length * 2 + 1];
 			options[0] = simulationDevices is { IsCompleted: true } && devices.Length == 0 ? $"CPU ({GpuSimulator.NoDeviceReason})" : "CPU";
-			for (int i = 0; i < devices.Length; i++) options[i + 1] = "BETA: " + ShortDeviceName(devices[i]);
+			for (int i = 0; i < devices.Length; i++)
+			{
+				options[i * 2 + 1] = "BETA: " + ShortDeviceName(devices[i]);
+				options[i * 2 + 2] = "ALL: " + ShortDeviceName(devices[i]);
+			}
 
-			int current = Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice) + 1;
+			int device = Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice);
+			int current = device < 0 ? 0 : device * 2 + (EditedAppSettings.GpuSimulationEveryGate ? 2 : 1);
 			int chosen = UI.WheelSelector(current, options, new Vector2(right, pos.y), size, theme.OptionsWheel, Anchor.CentreRight, enabled: devices.Length > 0);
 			// A chosen card that is missing right now stays chosen.
-			if (chosen != current) EditedAppSettings.GpuSimulationDevice = chosen == 0 ? string.Empty : devices[chosen - 1];
+			if (chosen == current) return;
+			EditedAppSettings.GpuSimulationDevice = chosen == 0 ? string.Empty : devices[(chosen - 1) / 2];
+			EditedAppSettings.GpuSimulationEveryGate = chosen > 0 && chosen % 2 == 0;
 		}
 
 		static string ShortDeviceName(string name)

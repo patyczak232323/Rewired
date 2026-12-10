@@ -31,8 +31,19 @@ namespace DLS.Tests
 		public void TearDown()
 		{
 			GpuSimulator.SelectedDevice = string.Empty;
-			GpuSimulator.WideWork = 0;
+			GpuEventEngine.FixedWideWork = 0;
+			GpuSimulator.EveryGate = false;
 			RewiredEngine.Reset();
+		}
+
+		// How the card simulates, as one number for the test cases: EveryGate, or how much work
+		// makes GpuEventEngine run a cycle on the whole card.
+		const int EveryGate = -1;
+
+		static void Choose(int mode)
+		{
+			GpuSimulator.EveryGate = mode == EveryGate;
+			GpuEventEngine.FixedWideWork = Math.Max(mode, 0);
 		}
 
 		static (SimChip root, SimPin[] pins) Build(ChipDescription chip, ChipLibrary library)
@@ -129,6 +140,10 @@ namespace DLS.Tests
 		// wideWork 1: every cycle runs on the whole card; a huge one: none.
 		[TestCase("Snake", 1)]
 		[TestCase("Snake", int.MaxValue)]
+		[TestCase("Snake", EveryGate)]
+		[TestCase("CPU8", EveryGate)]
+		[TestCase("Core8", EveryGate)]
+		[TestCase("PIX8", EveryGate)]
 		[TestCase("CPU8", 1000)]
 		[TestCase("CPU8", int.MaxValue)]
 		[TestCase("Core8", 100)]
@@ -136,7 +151,7 @@ namespace DLS.Tests
 		[TestCase("PIX8", int.MaxValue)]
 		public void ExampleProjectRunsTheSame(string project, int wideWork)
 		{
-			GpuSimulator.WideWork = wideWork;
+			Choose(wideWork);
 			(ChipDescription root, ChipLibrary library) = LoadExample(project);
 			int clock = Array.FindIndex(root.InputPins, p => p.Name == "CLK");
 			Compare(root, library, 300, 300, 1, (i, inputs) =>
@@ -219,9 +234,10 @@ namespace DLS.Tests
 
 		[TestCase(1)]
 		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
 		public void EveryKindOfChipRunsTheSame(int wideWork)
 		{
-			GpuSimulator.WideWork = wideWork;
+			Choose(wideWork);
 			ChipLibrary library = Builtins;
 			Compare(EveryKindOfChip(library), library, 20, 400, 1, RandomInputs(7));
 		}
@@ -236,7 +252,7 @@ namespace DLS.Tests
 			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
 			(SimChip root, SimPin[] pins) = Build(chip, library);
 			foreach ((SimChip c, CompiledChipExecutor executor) in executors) c.CompiledExecutor = executor;
-			EveryRunIsTheSame(root, pins, chip, 40, 150);
+			EveryRunIsTheSame(root, pins, chip, 40, 150, int.MaxValue, int.MaxValue, 1, 1, 50, 1000, 4000, EveryGate, EveryGate);
 		}
 
 		[Test]
@@ -266,10 +282,11 @@ namespace DLS.Tests
 
 			ChipDescription chip = b.Build();
 			(SimChip root, SimPin[] pins) = Build(chip, library);
-			EveryRunIsTheSame(root, pins, chip, 5, 60);
+			EveryRunIsTheSame(root, pins, chip, 5, 60, int.MaxValue, int.MaxValue, 1, 1, 50);
+			EveryRunIsTheSame(root, pins, chip, 5, 60, EveryGate, EveryGate, EveryGate);
 		}
 
-		void EveryRunIsTheSame(SimChip root, SimPin[] pins, ChipDescription chip, int warmUp, int steps)
+		void EveryRunIsTheSame(SimChip root, SimPin[] pins, ChipDescription chip, int warmUp, int steps, params int[] modes)
 		{
 			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
 			RewiredEngine.StepsPerClockTransition = 1;
@@ -292,7 +309,7 @@ namespace DLS.Tests
 			Remember(root);
 			int startFrame = RewiredEngine.SimulationFrame;
 			uint[][] first = null;
-			foreach (int wideWork in new[] { int.MaxValue, int.MaxValue, 1, 1, 50, 1000, 4000 })
+			foreach (int wideWork in modes)
 			{
 				GpuSimulator.SelectedDevice = string.Empty;
 				RewiredEngine.PrepareForSnapshotRestore(root);
@@ -300,7 +317,7 @@ namespace DLS.Tests
 				foreach ((uint[] memory, uint[] copy) in memories) copy.CopyTo(memory, 0);
 				RewiredEngine.RestoreSimulationFrame(startFrame);
 				GpuSimulator.SelectedDevice = device;
-				GpuSimulator.WideWork = wideWork;
+				Choose(wideWork);
 				uint[][] states = new uint[steps][];
 				for (int i = 0; i < steps; i++)
 				{
@@ -319,9 +336,11 @@ namespace DLS.Tests
 
 		// A pulse as long as three gate delays, from a signal and its late inverse, sets a latch.
 		// It only exists if every NAND keeps its delay.
-		[Test]
-		public void GateDelaysOutsideChipsAreKept()
+		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
+		public void GateDelaysOutsideChipsAreKept(int wideWork)
 		{
+			Choose(wideWork);
 			ChipLibrary library = Builtins;
 			ChipBuilder b = new("Pulse");
 			PinAddress a = b.Input("A");
@@ -350,10 +369,13 @@ namespace DLS.Tests
 			Assert.AreEqual(1, t.Get("Q"));
 		}
 
-		[TestCase("Snake", 1)]
-		[TestCase("PIX8", 3)]
-		public void StepsRunTogetherAreTheSameAsOneByOne(string project, int clockSteps)
+		[TestCase("Snake", 1, int.MaxValue)]
+		[TestCase("PIX8", 3, int.MaxValue)]
+		[TestCase("Snake", 1, EveryGate)]
+		[TestCase("PIX8", 3, EveryGate)]
+		public void StepsRunTogetherAreTheSameAsOneByOne(string project, int clockSteps, int wideWork)
 		{
+			Choose(wideWork);
 			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
 			(SimChip root, SimPin[] pins) = Build(chip, library);
 			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
@@ -378,9 +400,11 @@ namespace DLS.Tests
 		}
 
 		// State must survive every change of engine, in both directions.
-		[Test]
-		public void SwitchingEnginesWhileRunningChangesNothing()
+		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
+		public void SwitchingEnginesWhileRunningChangesNothing(int wideWork)
 		{
+			Choose(wideWork);
 			(ChipDescription chip, ChipLibrary library) = LoadExample("Core8");
 			(SimChip root, SimPin[] pins) = Build(chip, library);
 			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
@@ -409,9 +433,11 @@ namespace DLS.Tests
 			CollectionAssert.AreEqual(expected, Run(true));
 		}
 
-		[Test]
-		public void EditedRomIsUsed()
+		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
+		public void EditedRomIsUsed(int wideWork)
 		{
+			Choose(wideWork);
 			ChipLibrary library = Builtins;
 			ChipBuilder b = new("RomTest");
 			int rom = b.Chip(ChipTypeHelper.GetName(ChipType.Rom_256x16));
@@ -430,9 +456,11 @@ namespace DLS.Tests
 		}
 
 		// A wire added while the GPU runs takes effect, and the GPU goes on with it.
-		[Test]
-		public void EditedCircuitGoesOn()
+		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
+		public void EditedCircuitGoesOn(int wideWork)
 		{
+			Choose(wideWork);
 			ChipLibrary library = Builtins;
 			ChipBuilder b = new("EditTest");
 			PinAddress input = b.Input("A");
@@ -459,9 +487,10 @@ namespace DLS.Tests
 
 		[TestCase(1)]
 		[TestCase(int.MaxValue)]
+		[TestCase(EveryGate)]
 		public void OscillatorIsReportedAndRecovers(int wideWork)
 		{
-			GpuSimulator.WideWork = wideWork;
+			Choose(wideWork);
 			ChipLibrary library = Builtins;
 			ChipBuilder b = new("Oscillator");
 			PinAddress run = b.Input("RUN");
@@ -512,8 +541,9 @@ namespace DLS.Tests
 			int clock = Array.FindIndex(chip.InputPins, p => p.Name == "CLK");
 			RewiredEngine.StepsPerClockTransition = 1;
 
-			GpuSimulator.WideWork = int.Parse(Environment.GetEnvironmentVariable("WIDE") ?? "0");
+			Choose(int.Parse(Environment.GetEnvironmentVariable("WIDE") ?? "0"));
 			int batch = int.Parse(Environment.GetEnvironmentVariable("BATCH") ?? "20");
+			GpuSweepEngine.FixedGroups = int.Parse(Environment.GetEnvironmentVariable("GROUPS_") ?? "0");
 			string line = project;
 			foreach (string on in new[] { string.Empty, device })
 			{
