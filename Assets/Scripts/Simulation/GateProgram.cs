@@ -226,6 +226,18 @@ namespace DLS.Simulation
 			return true;
 		}
 
+		// Whether an operation merges bits into a bus, and which (see OperandsOfOperation),
+		// the lowest first.
+		internal bool IsMerge(int operation, out List<int> bits)
+		{
+			bits = null;
+			if (KindOf(operation) != (int)Op.MergeBits) return false;
+			// The first operand of a merge is unused.
+			bits = new List<int>(OperandsOf(operationStart[operation]));
+			bits.RemoveAt(0);
+			return true;
+		}
+
 		internal IEnumerable<int> OperandsOfOperation(int operation)
 		{
 			if (!operationInRun[operation]) return OperandsOf(operationStart[operation]);

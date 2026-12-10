@@ -23,11 +23,10 @@ namespace DLS.Simulation
 		const uint DisconnectedState = 0xFFFF0000u;
 		const int MinPrimitiveNodeCount = 2;
 
-		// Every sweep evaluates the whole program and a deep circuit needs many sweeps before it
-		// settles, so a large program costs far more than simulating only the gates that change.
-		// Larger chips are not compiled as a whole; their smaller feedback subchips (registers,
-		// latches) still are. A 256-byte RAM built from registers ran 40x slower as one program.
-		internal const int MaxPrimitiveNodeCount = 1024;
+		// A chip that is one program costs nothing but the gates that change, and its memory
+		// cells share words (LaneProgram), so a whole RAM should be one. Larger chips are not
+		// compiled as a whole because preparing them takes long; their subchips still are.
+		internal const int MaxPrimitiveNodeCount = 1 << 16;
 
 		sealed class ProgramHolder
 		{

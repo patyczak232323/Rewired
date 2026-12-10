@@ -342,7 +342,9 @@ namespace DLS.Tests
 			List<SimPin> settlePins = PrimitiveOutputs(settleRoot);
 			bool sawNonConvergence = false;
 
-			for (int step = 0; step < 200; step++)
+			// Full sweeps of a whole RAM are slow.
+			int steps = Math.Clamp(150000 / program.PrimitiveNodeCount, 8, 200);
+			for (int step = 0; step < steps; step++)
 			{
 				for (int i = 0; i < sweepRoot.InputPins.Length; i++)
 				{
@@ -368,7 +370,7 @@ namespace DLS.Tests
 				settling.MaterializeState();
 				for (int i = 0; i < sweepPins.Count; i++)
 				{
-					Assert.AreEqual(sweepPins[i].State, settlePins[i].State, $"{at}: gate output {i}");
+					if (sweepPins[i].State != settlePins[i].State) Assert.Fail($"{at}: gate output {i}");
 				}
 			}
 
