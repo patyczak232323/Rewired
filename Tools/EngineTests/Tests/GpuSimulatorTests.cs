@@ -30,6 +30,7 @@ namespace DLS.Tests
 		public void TearDown()
 		{
 			GpuSimulator.SelectedDevice = string.Empty;
+			GpuSimulator.WideWork = 0;
 			RewiredEngine.Reset();
 		}
 
@@ -114,12 +115,17 @@ namespace DLS.Tests
 			return (chips.Single(c => c.Name == startChip), TestLibrary.Create(chips));
 		}
 
-		[TestCase("Snake")]
-		[TestCase("CPU8")]
-		[TestCase("Core8")]
-		[TestCase("PIX8")]
-		public void ExampleProjectRunsTheSame(string project)
+		// wideWork 1: every cycle runs on the whole card; a huge one: none.
+		[TestCase("Snake", 1)]
+		[TestCase("Snake", int.MaxValue)]
+		[TestCase("CPU8", 1000)]
+		[TestCase("CPU8", int.MaxValue)]
+		[TestCase("Core8", 100)]
+		[TestCase("PIX8", 1000)]
+		[TestCase("PIX8", int.MaxValue)]
+		public void ExampleProjectRunsTheSame(string project, int wideWork)
 		{
+			GpuSimulator.WideWork = wideWork;
 			(ChipDescription root, ChipLibrary library) = LoadExample(project);
 			int clock = Array.FindIndex(root.InputPins, p => p.Name == "CLK");
 			Compare(root, library, 300, 300, 1, (i, inputs) =>
@@ -200,9 +206,11 @@ namespace DLS.Tests
 			};
 		}
 
-		[Test]
-		public void EveryKindOfChipRunsTheSame()
+		[TestCase(1)]
+		[TestCase(int.MaxValue)]
+		public void EveryKindOfChipRunsTheSame(int wideWork)
 		{
+			GpuSimulator.WideWork = wideWork;
 			ChipLibrary library = Builtins;
 			Compare(EveryKindOfChip(library), library, 20, 400, 1, RandomInputs(7));
 		}
@@ -314,9 +322,11 @@ namespace DLS.Tests
 			Assert.AreEqual(0, c.Get("Y"));
 		}
 
-		[Test]
-		public void OscillatorIsReportedAndRecovers()
+		[TestCase(1)]
+		[TestCase(int.MaxValue)]
+		public void OscillatorIsReportedAndRecovers(int wideWork)
 		{
+			GpuSimulator.WideWork = wideWork;
 			ChipLibrary library = Builtins;
 			ChipBuilder b = new("Oscillator");
 			PinAddress run = b.Input("RUN");
@@ -367,6 +377,7 @@ namespace DLS.Tests
 			int clock = Array.FindIndex(chip.InputPins, p => p.Name == "CLK");
 			RewiredEngine.StepsPerClockTransition = 1;
 
+			GpuSimulator.WideWork = int.Parse(Environment.GetEnvironmentVariable("WIDE") ?? "0");
 			int batch = int.Parse(Environment.GetEnvironmentVariable("BATCH") ?? "20");
 			string line = project;
 			foreach (string on in new[] { string.Empty, device })

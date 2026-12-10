@@ -26,6 +26,8 @@ namespace DLS.Simulation
 		const int ChangesBuffer = 10;
 		const int ResultBuffer = 12;
 		const int ParametersBuffer = 13;
+		const int StateBuffer = 15;
+		const int StateWords = 32;
 
 		static volatile string selectedDevice = string.Empty;
 		static volatile string status = string.Empty;
@@ -199,7 +201,7 @@ namespace DLS.Simulation
 				clockCount,
 				// The limit of DeterministicSimulator, whose circuits have at least these gates.
 				Math.Max(256, netlist.OpCount + 64),
-				0, 0, 0, 0, 0 // set at every run
+				0, 0, 0, 0, 0, 0, 0 // set at every run
 			};
 
 			// In the order of simulate_step.comp.
@@ -218,10 +220,12 @@ namespace DLS.Simulation
 				changes,
 				NotEmpty(slotLists.ToArray()),
 				result,
-				parameters
+				parameters,
+				new uint[netlist.SlotCount + netlist.Fanout.Length / GpuNetlist.OpInts / 8 + 1],
+				new int[StateWords]
 			};
 			int workGroupSize = Math.Min(PreferredWorkGroupSize, device.MaxWorkGroupSize);
-			session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuKernel.SpirV), workGroupSize, buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
+			session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuKernel.SpirV), workGroupSize, CreateRuns(), buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
 			sessionDevice = device.Name;
 			root = chip;
 
@@ -253,10 +257,11 @@ namespace DLS.Simulation
 			parameters[8] = Simulator.simulationFrame + 1;
 			parameters[9] = steps;
 			parameters[10] = Simulator.stepsPerClockTransition;
-			session.Write(ParametersBuffer, parameters, 0, parameters.Length);
-			session.Run();
+			tuner.Begin();
+			parameters[11] = tuner.WideWork;
+			RunToTheEnd();
+			tuner.End(steps);
 			Simulator.simulationFrame += steps;
-			session.Read(ResultBuffer, result, result.Length);
 
 			evaluateAll = false;
 			pinsAreCurrent = false;
@@ -275,6 +280,122 @@ namespace DLS.Simulation
 
 			if (PinsAreWatched) SynchronizePins();
 			DeterministicSimulator.EndExternalStep(LastDeltaCycles, LastGateEvaluations, LastSettleConverged);
+		}
+
+		// Runs of one to 64 cycles on the whole card (see simulate_step.comp).
+		static readonly int[] RunRounds = { 1, 4, 16, 64 };
+
+		static VulkanCompute.Pass[][] CreateRuns()
+		{
+			const int start = 0, resume = 1, apply = 2, size = 3, check = 4, finish = 5;
+			VulkanCompute.Pass[][] runs = new VulkanCompute.Pass[RunRounds.Length + 1][];
+			runs[0] = new[] { new VulkanCompute.Pass(start) };
+			for (int i = 0; i < RunRounds.Length; i++)
+			{
+				List<VulkanCompute.Pass> passes = new() { new VulkanCompute.Pass(start) };
+				for (int k = 0; k < RunRounds[i]; k++)
+				{
+					passes.Add(new VulkanCompute.Pass(apply, StateBuffer, 3));
+					passes.Add(new VulkanCompute.Pass(size));
+					passes.Add(new VulkanCompute.Pass(check, StateBuffer, 6));
+					passes.Add(new VulkanCompute.Pass(finish));
+					passes.Add(new VulkanCompute.Pass(resume, StateBuffer, 0));
+				}
+
+				runs[i + 1] = passes.ToArray();
+			}
+
+			return runs;
+		}
+
+		static void RunToTheEnd()
+		{
+			int run = 0;
+			if (parameters[11] != int.MaxValue)
+			{
+				for (run = 1; run < RunRounds.Length && RunRounds[run - 1] < expectedRounds; run++) { }
+			}
+
+			parameters[12] = 0;
+			for (int tries = 0;; tries++)
+			{
+				session.Write(ParametersBuffer, parameters, 0, parameters.Length);
+				notDone[0] = 0;
+				session.Write(ResultBuffer, notDone, 3, 1);
+				session.Run(run);
+				session.Read(ResultBuffer, result, result.Length);
+				if (result[3] != 0) break;
+				if (tries > 10000) throw new TimeoutException("the simulation did not get to the end of the step");
+
+				parameters[12] = 1; // go on from where this run stopped
+				run = Math.Min(run + 1, RunRounds.Length);
+			}
+
+			expectedRounds = (int)result[3] - 1;
+		}
+
+		static readonly uint[] notDone = new uint[1];
+		static int expectedRounds;
+
+		// How much work a cycle must have to run on the whole card depends on the card and the
+		// circuit. This tries some limits for a moment, keeps the fastest, and tries again later.
+		sealed class Tuner
+		{
+			static readonly int[] Limits = { int.MaxValue, 16384, 4096, 1024 };
+			const int SamplesPerLimit = 24;
+			const double RestMs = 20000;
+
+			readonly double[] ms = new double[Limits.Length];
+			readonly long[] steps = new long[Limits.Length];
+			readonly System.Diagnostics.Stopwatch run = new();
+			readonly System.Diagnostics.Stopwatch rest = new();
+			int trial; // counts through every limit, SamplesPerLimit times
+			int best;
+
+			public int Fixed; // for tests; 0 = tune
+
+			public int WideWork => Fixed > 0 ? Fixed : Limits[Limit];
+			int Limit => rest.IsRunning ? best : trial / 3 % Limits.Length;
+
+			public void Begin() => run.Restart();
+
+			public void End(int stepCount)
+			{
+				if (rest.IsRunning)
+				{
+					if (rest.Elapsed.TotalMilliseconds < RestMs) return;
+					rest.Reset();
+					trial = 0;
+					Array.Clear(ms, 0, ms.Length);
+					Array.Clear(steps, 0, steps.Length);
+					return;
+				}
+
+				// The first run of three after a change of limit does not count.
+				if (trial % 3 > 0)
+				{
+					ms[Limit] += run.Elapsed.TotalMilliseconds;
+					steps[Limit] += stepCount;
+				}
+
+				if (++trial < Limits.Length * SamplesPerLimit) return;
+				best = 0;
+				for (int i = 1; i < Limits.Length; i++)
+				{
+					if (ms[i] * steps[best] < ms[best] * steps[i]) best = i;
+				}
+
+				rest.Restart();
+			}
+		}
+
+		static Tuner tuner = new();
+
+		// For tests: how much work makes a cycle run on the whole card; 0 to find out what is fastest.
+		internal static int WideWork
+		{
+			set => tuner = new Tuner { Fixed = value };
+			get => tuner.WideWork;
 		}
 
 		static void AddChange(int slot, uint value)

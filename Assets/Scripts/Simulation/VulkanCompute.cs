@@ -108,6 +108,7 @@ namespace DLS.Simulation
 		[UnmanagedFunctionPointer(Call)] delegate void BindPipelineFn(IntPtr command, uint point, ulong pipeline);
 		[UnmanagedFunctionPointer(Call)] delegate void BindSetsFn(IntPtr command, uint point, ulong layout, uint first, uint count, ref ulong sets, uint offsetCount, IntPtr offsets);
 		[UnmanagedFunctionPointer(Call)] delegate void DispatchFn(IntPtr command, uint x, uint y, uint z);
+		[UnmanagedFunctionPointer(Call)] delegate void DispatchIndirectFn(IntPtr command, ulong buffer, ulong offset);
 		[UnmanagedFunctionPointer(Call)] delegate void BarrierFn(IntPtr command, uint sourceStages, uint targetStages, uint flags, uint count, ref Barrier barrier, uint bufferCount, IntPtr buffers, uint imageCount, IntPtr images);
 		[UnmanagedFunctionPointer(Call)] delegate void CopyFn(IntPtr command, ulong source, ulong target, uint count, ref CopyRegion region);
 		[UnmanagedFunctionPointer(Call)] delegate int SubmitFn(IntPtr queue, uint count, ref SubmitInfo info, ulong fence);
@@ -135,6 +136,7 @@ namespace DLS.Simulation
 		static BindPipelineFn bindPipeline;
 		static BindSetsFn bindSets;
 		static DispatchFn dispatch;
+		static DispatchIndirectFn dispatchIndirect;
 		static BarrierFn pipelineBarrier;
 		static CopyFn copyBuffer;
 		static SubmitFn submit;
@@ -208,6 +210,7 @@ namespace DLS.Simulation
 			bindPipeline = Get<BindPipelineFn>("vkCmdBindPipeline");
 			bindSets = Get<BindSetsFn>("vkCmdBindDescriptorSets");
 			dispatch = Get<DispatchFn>("vkCmdDispatch");
+			dispatchIndirect = Get<DispatchIndirectFn>("vkCmdDispatchIndirect");
 			pipelineBarrier = Get<BarrierFn>("vkCmdPipelineBarrier");
 			copyBuffer = Get<CopyFn>("vkCmdCopyBuffer");
 			submit = Get<SubmitFn>("vkQueueSubmit");
@@ -340,6 +343,22 @@ namespace DLS.Simulation
 			}
 		}
 
+		// One pass of a run: the program with its constant 1 set to Constant, in as many work
+		// groups as three words of buffer Indirect say from word Offset (one if Indirect < 0).
+		public readonly struct Pass
+		{
+			public readonly int Constant;
+			public readonly int Indirect;
+			public readonly int Offset;
+
+			public Pass(int constant, int indirect = -1, int offset = 0)
+			{
+				Constant = constant;
+				Indirect = indirect;
+				Offset = offset;
+			}
+		}
+
 		// One compute program on one device, with its buffers at bindings 0, 1, 2...
 		public sealed class Session : IDisposable
 		{
@@ -360,14 +379,15 @@ namespace DLS.Simulation
 			readonly int stagingWords;
 			readonly ulong staging;
 			readonly IntPtr stagingMapped;
-			readonly IntPtr runCommand;
+			readonly IntPtr[] runCommands;
 			readonly IntPtr copyCommand;
 			readonly IntPtr commandArray = Marshal.AllocHGlobal(IntPtr.Size);
 			ulong fence;
 
+			// runs: the runs that Run can start, each a row of passes.
 			// contents: what each buffer starts with. shared: the buffers (by index) that the
 			// processor reads or writes at every step.
-			public Session(Device target, byte[] spirV, int workGroupSize, Array[] contents, ICollection<int> shared)
+			public Session(Device target, byte[] spirV, int workGroupSize, Pass[][] runs, Array[] contents, ICollection<int> shared)
 			{
 				using Arena arena = new();
 				try
@@ -386,7 +406,6 @@ namespace DLS.Simulation
 					fence = Create(createFence, arena.Add(new FenceInfo { Type = 8 }), destroyFence, "vkCreateFence");
 					ulong pool = Create(createCommandPool, arena.Add(new CommandPoolInfo { Type = 39, Flags = 2, Family = family }), destroyCommandPool, "vkCreateCommandPool");
 					IntPtr commandInfo = arena.Add(new CommandInfo { Type = 40, Pool = pool, Count = 1 });
-					Check(allocateCommand(device, commandInfo, out runCommand), "vkAllocateCommandBuffers");
 					Check(allocateCommand(device, commandInfo, out copyCommand), "vkAllocateCommandBuffers");
 
 					// ---- Buffers ----
@@ -408,29 +427,40 @@ namespace DLS.Simulation
 					ulong layout = Create(createPipelineLayout, arena.Add(new PipelineLayoutInfo { Type = 30, SetCount = 1, Sets = setLayouts }), destroyPipelineLayout, "vkCreatePipelineLayout");
 					ulong module = Create(createShader, arena.Add(new ShaderInfo { Type = 16, Size = new UIntPtr((uint)spirV.Length), Code = arena.Bytes(spirV) }), destroyShader, "vkCreateShaderModule");
 
-					PipelineInfo pipelineInfo = new()
+					Dictionary<int, ulong> pipelines = new();
+					IntPtr main = arena.Text("main");
+					IntPtr constants = arena.Add(new MapEntry { Size = new UIntPtr(4) }, new MapEntry { Constant = 1, Offset = 4, Size = new UIntPtr(4) });
+					foreach (Pass[] run in runs)
 					{
-						Type = 29,
-						Layout = layout,
-						BaseIndex = -1,
-						Stage = new StageInfo
+						foreach (Pass pass in run)
 						{
-							Type = 18,
-							Stage = 0x20,
-							Module = module,
-							Name = arena.Text("main"),
-							// Constant 0 is the size of the work group.
-							Specialization = arena.Add(new Specialization
+							if (pipelines.ContainsKey(pass.Constant)) continue;
+							PipelineInfo pipelineInfo = new()
 							{
-								Count = 1,
-								Entries = arena.Add(new MapEntry { Size = new UIntPtr(4) }),
-								DataSize = new UIntPtr(4),
-								Data = arena.Add(workGroupSize)
-							})
+								Type = 29,
+								Layout = layout,
+								BaseIndex = -1,
+								Stage = new StageInfo
+								{
+									Type = 18,
+									Stage = 0x20,
+									Module = module,
+									Name = main,
+									// Constant 0 is the size of the work group.
+									Specialization = arena.Add(new Specialization
+									{
+										Count = 2,
+										Entries = constants,
+										DataSize = new UIntPtr(8),
+										Data = arena.Add(workGroupSize, pass.Constant)
+									})
+								}
+							};
+							Check(createPipeline(device, 0, 1, arena.Add(pipelineInfo), IntPtr.Zero, out ulong pipeline), "vkCreateComputePipelines");
+							cleanup.Add((destroyPipeline, pipeline));
+							pipelines.Add(pass.Constant, pipeline);
 						}
-					};
-					Check(createPipeline(device, 0, 1, arena.Add(pipelineInfo), IntPtr.Zero, out ulong pipeline), "vkCreateComputePipelines");
-					cleanup.Add((destroyPipeline, pipeline));
+					}
 
 					// ---- Which buffer is which ----
 					ulong descriptorPool = Create(createDescriptorPool, arena.Add(new DescriptorPoolInfo
@@ -450,12 +480,25 @@ namespace DLS.Simulation
 
 					updateSets(device, (uint)writes.Length, arena.Add(writes), 0, IntPtr.Zero);
 
-					// ---- Running it: recorded once, submitted for every step ----
-					Begin(runCommand, arena);
-					bindPipeline(runCommand, 1, pipeline);
-					bindSets(runCommand, 1, layout, 0, 1, ref set, 0, IntPtr.Zero);
-					dispatch(runCommand, 1, 1, 1);
-					End(runCommand);
+					// ---- Running it: recorded once, submitted many times ----
+					runCommands = new IntPtr[runs.Length];
+					for (int i = 0; i < runs.Length; i++)
+					{
+						Check(allocateCommand(device, commandInfo, out IntPtr command), "vkAllocateCommandBuffers");
+						runCommands[i] = command;
+						Begin(command, arena);
+						bindSets(command, 1, layout, 0, 1, ref set, 0, IntPtr.Zero);
+						for (int k = 0; k < runs[i].Length; k++)
+						{
+							Pass pass = runs[i][k];
+							if (k > 0) Wait(command);
+							bindPipeline(command, 1, pipelines[pass.Constant]);
+							if (pass.Indirect < 0) dispatch(command, 1, 1, 1);
+							else dispatchIndirect(command, buffers[pass.Indirect], (ulong)pass.Offset * 4);
+						}
+
+						End(command);
+					}
 				}
 				catch
 				{
@@ -475,7 +518,7 @@ namespace DLS.Simulation
 			{
 				using Arena arena = new();
 				ulong size = (ulong)words * 4;
-				const uint usage = 0x20 | 1 | 2; // storage, and copying from and to
+				const uint usage = 0x20 | 0x100 | 1 | 2; // storage, indirect, and copying from and to
 				ulong buffer = Create(createBuffer, arena.Add(new BufferInfo { Type = 12, Size = size, Usage = usage }), destroyBuffer, "vkCreateBuffer");
 				getRequirements(device, buffer, out MemoryRequirements requirements);
 				int type = hostVisible
@@ -512,6 +555,13 @@ namespace DLS.Simulation
 				pipelineBarrier(command, AllStages | HostStage, AllStages, 0, 1, ref barrier, 0, IntPtr.Zero, 0, IntPtr.Zero);
 			}
 
+			// What comes after sees everything written before.
+			void Wait(IntPtr command)
+			{
+				Barrier barrier = new() { Type = 46, Source = 0x10000, Target = 0x8000 | 0x10000 };
+				pipelineBarrier(command, AllStages, AllStages, 0, 1, ref barrier, 0, IntPtr.Zero, 0, IntPtr.Zero);
+			}
+
 			void End(IntPtr command)
 			{
 				Barrier barrier = new() { Type = 46, Source = 0x10000, Target = 0x8000 | 0x2000 }; // memory write -> read, host read
@@ -541,7 +591,7 @@ namespace DLS.Simulation
 				Check(result, "vkWaitForFences");
 			}
 
-			public void Run() => Submit(runCommand);
+			public void Run(int run) => Submit(runCommands[run]);
 
 			public void Write(int buffer, Array data, int wordOffset, int count)
 			{
@@ -603,10 +653,10 @@ namespace DLS.Simulation
 		// Never created: there are no devices on this platform.
 		public sealed class Session : IDisposable
 		{
-			public Session(Device target, byte[] spirV, int workGroupSize, Array[] contents, ICollection<int> shared) => throw new NotSupportedException();
+			public Session(Device target, byte[] spirV, int workGroupSize, Pass[][] runs, Array[] contents, ICollection<int> shared) => throw new NotSupportedException();
 			public void Write(int buffer, Array data, int wordOffset, int count) { }
 			public void Read(int buffer, uint[] data, int count) { }
-			public void Run() { }
+			public void Run(int run) { }
 			public void Dispose() { }
 		}
 #endif

@@ -8,8 +8,22 @@
 // evaluated, and the outputs that come out different are the changes of the next cycle. The
 // invocations of one work group share each cycle's work and wait for each other at barriers,
 // so a step needs no round trips to the processor.
+//
+// One work group is a small part of a graphics card. A cycle with a lot of work is therefore
+// handed to the whole card: the program saves where it is in state and stops, and the passes
+// APPLY, SIZE, CHECK and FINISH run that one cycle with many work groups. Then the program
+// goes on. A run is a fixed row of these passes; the ones with nothing to do get no work
+// groups (the first words of state say how many).
 
 layout(local_size_x_id = 0) in;
+
+layout(constant_id = 1) const int PASS = 0;
+const int START = 0; // the program, at the start of a run
+const int RESUME = 1; // the program, going on after a cycle that ran on the whole card
+const int APPLY = 2; // applies the changes and lists the gates to evaluate, in chunks
+const int SIZE = 3; // decides how many work groups CHECK gets
+const int CHECK = 4; // evaluates the gates
+const int FINISH = 5; // decides what comes next
 
 #define BUFFER(number, access, type, name) layout(std430, set = 0, binding = number) access buffer B##number { type name[]; }
 BUFFER(0, readonly, ivec4, readers); // of slot s: the gates from fanoutStart[s] to fanoutStart[s + 1]
@@ -26,8 +40,26 @@ BUFFER(10, readonly, uint, changes);
 BUFFER(11, readonly, int, slotLists); // the buzzers' slots, then the clocks'
 BUFFER(12, writeonly, uint, result);
 // opCount, slotCount, sequentialCount, buzzerCount, clockCount, maxDeltas, changeCount,
-// evaluateAll, frame, steps, stepsPerClockTransition
+// evaluateAll, frame, steps, stepsPerClockTransition, wideWork, continues
 BUFFER(13, readonly, int, parameters);
+BUFFER(14, coherent, uint, chunks); // index in readers * 8 + how many readers - 1
+BUFFER(15, coherent, int, state);
+
+// Words of state. The first nine are the work groups of RESUME, APPLY and CHECK.
+const int S_STEP = 9;
+const int S_PHASE = 10; // 0 = settling after the inputs, 1 = after the displays and pulses
+const int S_SETTLING = 11;
+const int S_PENDING = 12;
+const int S_SIDE = 13;
+const int S_DELTAS = 14;
+const int S_TOTAL = 15;
+const int S_CHANGED = 16;
+const int S_CONVERGED = 17;
+const int S_FAILED = 18;
+const int S_NEXT = 19; // signals queued by CHECK
+const int S_NEXT_WORK = 20;
+const int S_CHUNKS = 21;
+const int S_ROUNDS = 22; // cycles that ran on the whole card
 
 const uint DISCONNECTED = 0xFFFF0000u;
 const uint ONE_BIT = 0x00010001u;
@@ -38,6 +70,7 @@ const int OWN_SLOTS = 4; // signals per invocation whose readers are listed at a
 const uint MAX_CHANGES = 255u;
 
 shared int counts[2]; // signals queued, per half of the queue
+shared int works[2]; // how many gates read them
 shared int list[LIST_LENGTH]; // gates to evaluate: indices in readers
 shared int listCount;
 shared int wide[MAX_WIDE]; // signals with many readers
@@ -69,28 +102,40 @@ void sync()
 void push(int slot)
 {
 	if ((atomicOr(flags[slot], 1u) & 1u) != 0u) return;
-	int at = atomicAdd(counts[side], 1);
+	int work = fanoutStart[slot + 1] - fanoutStart[slot];
+	int at;
+	if (PASS == CHECK)
+	{
+		at = atomicAdd(state[S_NEXT], 1);
+		atomicAdd(state[S_NEXT_WORK], work);
+	}
+	else
+	{
+		at = atomicAdd(counts[side], 1);
+		atomicAdd(works[side], work);
+	}
+
 	queue[side * slotCount + at] = slot;
 }
 
 uint joinDrivers(int first, int count, uint random)
 {
-	uint state = values[operands[first]];
+	uint joined = values[operands[first]];
 	for (int i = 1; i < count; i++)
 	{
 		uint other = values[operands[first + i]];
-		uint either = other | state;
-		uint both = other & state;
+		uint either = other | joined;
+		uint both = other & joined;
 		// Conflicting bits are taken at random, bits one side leaves open from the other.
 		random ^= random << 13;
 		random ^= random >> 17;
 		random ^= random << 5;
 		uint bits = (random & 0x8000u) != 0u ? either : both;
 		uint open = either >> 16;
-		state = (((bits & ~open) | (either & open)) & 0xFFFFu) | (both & 0xFFFF0000u);
+		joined = (((bits & ~open) | (either & open)) & 0xFFFFu) | (both & 0xFFFF0000u);
 	}
 
-	return state;
+	return joined;
 }
 
 uint evaluate(ivec4 op)
@@ -158,6 +203,7 @@ void nextSide()
 	if (lid == 0)
 	{
 		counts[side] = 0;
+		works[side] = 0;
 		listCount = 0;
 		wideCount = 0;
 	}
@@ -167,10 +213,11 @@ int left[OWN_SLOTS];
 
 void apply(int slot, uint epoch)
 {
-	uint state = flags[slot];
-	uint times = (state >> 10) == epoch ? (state >> 2) & 255u : 0u;
-	if (times >= MAX_CHANGES) tooMany = 1;
-	else times++;
+	uint flag = flags[slot];
+	uint times = (flag >> 10) == epoch ? (flag >> 2) & 255u : 0u;
+	if (times < MAX_CHANGES) times++;
+	else if (PASS == APPLY) state[S_FAILED] = 1;
+	else tooMany = 1;
 	flags[slot] = (epoch << 10) | (times << 2);
 	values[slot] = staged[slot];
 }
@@ -230,9 +277,34 @@ int checkListed(int leftCount)
 	return finishPushing();
 }
 
-void settle(int pending, uint epoch)
+int deltas;
+
+// Saves where the program is, so that RESUME can go on from there.
+void save(int pending)
 {
-	int deltas = 0;
+	if (lid != 0) return;
+	int groups = (pending + size - 1) / size;
+	state[0] = 0;
+	state[3] = groups;
+	state[4] = 1;
+	state[5] = 1;
+	state[S_SETTLING] = 1;
+	state[S_PENDING] = pending;
+	state[S_SIDE] = side;
+	state[S_DELTAS] = deltas;
+	state[S_TOTAL] = totalDeltas;
+	state[S_CHANGED] = int(changed);
+	state[S_CONVERGED] = int(converged);
+	state[S_FAILED] = 0;
+	state[S_NEXT] = 0;
+	state[S_NEXT_WORK] = 0;
+	state[S_CHUNKS] = 0;
+}
+
+// Returns false if a cycle is to run on the whole card: the program must save and stop.
+bool settle(inout int pending, int work, uint epoch)
+{
+	int wideWork = parameters[11];
 	while (pending > 0)
 	{
 		int batch = side * slotCount;
@@ -243,6 +315,8 @@ void settle(int pending, uint epoch)
 			converged = 0u;
 			break;
 		}
+
+		if (pending + work > wideWork) return false;
 
 		nextSide();
 		int next;
@@ -297,10 +371,12 @@ void settle(int pending, uint epoch)
 
 		changed += uint(pending);
 		pending = next;
+		work = works[side];
 		deltas++;
 	}
 
 	totalDeltas += deltas;
+	return true;
 }
 
 // What one pulse or display does at this step; run by one invocation. Returns 1 if a display's
@@ -381,127 +457,259 @@ int advance(int s, int kind, int m, int pins, int pixels)
 	return todo;
 }
 
-void main()
+// ---- The passes ----
+
+void startStep(int n, int changeCount, int opCount, int buzzerCount, int clockCount)
 {
-	lid = int(gl_LocalInvocationID.x);
-	size = int(gl_WorkGroupSize.x);
-	int opCount = parameters[0];
-	slotCount = parameters[1];
-	int sequentialCount = parameters[2];
-	int buzzerCount = parameters[3];
-	int clockCount = parameters[4];
-	maxDeltas = parameters[5];
-	int changeCount = parameters[6];
-	bool evaluateAll = parameters[7] != 0;
 	int firstFrame = parameters[8];
-	int steps = parameters[9];
 	int clockSteps = parameters[10];
+	bool evaluateAll = parameters[7] != 0;
 
-	if (lid == 0)
+	// ---- New inputs and keys (once), and clocks ----
+	uint clock = clockSteps != 0 && (((firstFrame + n) / clockSteps) & 1) == 0 ? 1u : 0u;
+	if (n == 0 && evaluateAll)
 	{
-		counts[0] = 0;
-		counts[1] = 0;
-		tooMany = 0;
+		for (int i = lid; i < changeCount; i += size) values[changes[i * 2]] = changes[i * 2 + 1];
+		for (int i = lid; i < clockCount; i += size) values[slotLists[buzzerCount * 2 + i]] = clock;
+		sync();
+		for (int i = lid; i < opCount; i += size) check(ops[i]);
 	}
-
-	sync();
-
-	for (int n = 0; n < steps; n++)
+	else
 	{
-		frame = uint(firstFrame + n);
-		uint epoch = (frame * 2u) & 0x3FFFFFu;
-
-		// ---- New inputs and keys (once), and clocks ----
-		uint clock = clockSteps != 0 && (((firstFrame + n) / clockSteps) & 1) == 0 ? 1u : 0u;
-		if (n == 0 && evaluateAll)
+		if (n == 0)
 		{
-			for (int i = lid; i < changeCount; i += size) values[changes[i * 2]] = changes[i * 2 + 1];
-			for (int i = lid; i < clockCount; i += size) values[slotLists[buzzerCount * 2 + i]] = clock;
-			sync();
-			for (int i = lid; i < opCount; i += size) check(ops[i]);
-		}
-		else
-		{
-			if (n == 0)
+			for (int i = lid; i < changeCount; i += size)
 			{
-				for (int i = lid; i < changeCount; i += size)
-				{
-					int slot = int(changes[i * 2]);
-					staged[slot] = changes[i * 2 + 1];
-					push(slot);
-				}
-			}
-
-			for (int i = lid; i < clockCount; i += size)
-			{
-				int slot = slotLists[buzzerCount * 2 + i];
-				if (values[slot] == clock) continue;
-				staged[slot] = clock;
+				int slot = int(changes[i * 2]);
+				staged[slot] = changes[i * 2 + 1];
 				push(slot);
 			}
 		}
 
-		settle(finishPushing(), epoch);
-
-		// ---- Displays and pulses ----
-		if (sequentialCount > 0)
+		for (int i = lid; i < clockCount; i += size)
 		{
-			failed = false;
+			int slot = slotLists[buzzerCount * 2 + i];
+			if (values[slot] == clock) continue;
+			staged[slot] = clock;
+			push(slot);
+		}
+	}
+}
+
+void advanceChips(int sequentialCount)
+{
+	failed = false;
+	sync();
+	nextSide();
+	if (lid == 0) tooMany = 0;
+	sync();
+
+	for (int s = 0; s < sequentialCount; s++)
+	{
+		int kind = sequential[s * 6];
+		int m = sequential[s * 6 + 1];
+		int pixels = kind == 3 ? 4096 : 256;
+		if (lid == 0) action = advance(s, kind, m, sequential[s * 6 + 2], pixels);
+		sync();
+		int todo = action;
+		sync();
+		if ((todo & 1) != 0)
+		{
+			for (int i = lid; i < pixels; i += size) mem[m + pixels + i] = 0u;
 			sync();
-			nextSide();
-			if (lid == 0) tooMany = 0;
-			sync();
-
-			for (int s = 0; s < sequentialCount; s++)
-			{
-				int kind = sequential[s * 6];
-				int m = sequential[s * 6 + 1];
-				int pixels = kind == 3 ? 4096 : 256;
-				if (lid == 0) action = advance(s, kind, m, sequential[s * 6 + 2], pixels);
-				sync();
-				int todo = action;
-				sync();
-				if ((todo & 1) != 0)
-				{
-					for (int i = lid; i < pixels; i += size) mem[m + pixels + i] = 0u;
-					sync();
-				}
-
-				if ((todo & 2) != 0)
-				{
-					for (int i = lid; i < pixels; i += size) mem[m + i] = mem[m + pixels + i];
-					sync();
-					if (lid == 0)
-					{
-						for (int i = 0; i < sequential[s * 6 + 5]; i++) check(ops[sequential[s * 6 + 4] + i]);
-					}
-				}
-			}
-
-			// Pulses change only after every chip has seen this step's inputs.
-			for (int s = lid; s < sequentialCount; s += size)
-			{
-				int slot = sequential[s * 6 + 3];
-				if (sequential[s * 6] == 0 && values[slot] != staged[slot]) push(slot);
-			}
-
-			settle(finishPushing(), epoch + 1u);
 		}
 
-		// Ready for the next step, also after a settle that was given up.
+		if ((todo & 2) != 0)
+		{
+			for (int i = lid; i < pixels; i += size) mem[m + i] = mem[m + pixels + i];
+			sync();
+			if (lid == 0)
+			{
+				for (int i = 0; i < sequential[s * 6 + 5]; i++) check(ops[sequential[s * 6 + 4] + i]);
+			}
+		}
+	}
+
+	// Pulses change only after every chip has seen this step's inputs.
+	for (int s = lid; s < sequentialCount; s += size)
+	{
+		int slot = sequential[s * 6 + 3];
+		if (sequential[s * 6] == 0 && values[slot] != staged[slot]) push(slot);
+	}
+}
+
+void simulate()
+{
+	int opCount = parameters[0];
+	int sequentialCount = parameters[2];
+	int buzzerCount = parameters[3];
+	int clockCount = parameters[4];
+	int changeCount = parameters[6];
+	int steps = parameters[9];
+
+	int n = 0;
+	int phase = 0;
+	int pending = 0;
+	int work = 0;
+	bool settling = false;
+	bool fresh = PASS == START && parameters[12] == 0;
+	if (!fresh)
+	{
+		n = state[S_STEP];
+		phase = state[S_PHASE];
+		settling = state[S_SETTLING] != 0;
+		pending = state[S_PENDING];
+		work = state[S_NEXT_WORK];
+		side = state[S_SIDE];
+		deltas = state[S_DELTAS];
+		totalDeltas = state[S_TOTAL];
+		changed = uint(state[S_CHANGED]);
+		converged = uint(state[S_CONVERGED]);
+		failed = state[S_FAILED] != 0;
+	}
+
+	// Everyone has read state; nothing above writes it.
+	sync();
+	if (lid == 0)
+	{
+		counts[side] = pending;
+		counts[side ^ 1] = 0;
+		works[side] = work;
+		works[side ^ 1] = 0;
+		listCount = 0;
+		wideCount = 0;
+		tooMany = 0;
+		state[1] = 1;
+		state[2] = 1;
+		state[7] = 1;
+		state[8] = 1;
+		if (fresh) state[S_ROUNDS] = 0;
+	}
+
+	sync();
+
+	while (n < steps)
+	{
+		frame = uint(parameters[8] + n);
+		uint epoch = ((frame * 2u) & 0x3FFFFFu) + uint(phase);
+		if (!settling)
+		{
+			if (phase == 0) startStep(n, changeCount, opCount, buzzerCount, clockCount);
+			else advanceChips(sequentialCount);
+			pending = finishPushing();
+			work = works[side];
+			deltas = 0;
+			settling = true;
+		}
+
+		if (!settle(pending, work, epoch))
+		{
+			if (lid == 0)
+			{
+				state[S_STEP] = n;
+				state[S_PHASE] = phase;
+			}
+
+			save(pending);
+			return;
+		}
+
+		// Ready for what comes next, also after a settle that was given up.
+		settling = false;
 		failed = false;
 		sync();
 		nextSide();
 		if (lid == 0) tooMany = 0;
 		sync();
+
+		if (phase == 0 && sequentialCount > 0) phase = 1;
+		else
+		{
+			phase = 0;
+			n++;
+		}
 	}
 
 	if (lid == 0)
 	{
+		state[0] = 0;
+		state[3] = 0;
+		state[6] = 0;
 		result[0] = converged;
 		result[1] = uint(totalDeltas);
 		result[2] = changed;
-		result[3] = 0u;
+		result[3] = 1u + uint(state[S_ROUNDS]);
 		for (int i = 0; i < buzzerCount * 2; i++) result[4 + i] = values[slotLists[i]];
 	}
+}
+
+void applyWide()
+{
+	int i = int(gl_GlobalInvocationID.x);
+	if (i >= state[S_PENDING]) return;
+	int slot = queue[state[S_SIDE] * slotCount + i];
+	uint epoch = ((uint(parameters[8] + state[S_STEP]) * 2u) & 0x3FFFFFu) + uint(state[S_PHASE]);
+	apply(slot, epoch);
+
+	int first = fanoutStart[slot];
+	int end = fanoutStart[slot + 1];
+	if (first == end) return;
+	int at = atomicAdd(state[S_CHUNKS], (end - first + 7) / 8);
+	for (int k = first; k < end; k += 8) chunks[at++] = (uint(k) << 3) | uint(min(8, end - k) - 1);
+}
+
+void sizeCheck()
+{
+	if (lid != 0) return;
+	// When no cycle was handed over, the chunks are those of an earlier one.
+	state[6] = state[3] == 0 ? 0 : (state[S_CHUNKS] + size - 1) / size;
+}
+
+void checkWide()
+{
+	int i = int(gl_GlobalInvocationID.x);
+	if (i >= state[S_CHUNKS]) return;
+	side = state[S_SIDE] ^ 1;
+	frame = uint(parameters[8] + state[S_STEP]);
+	uint chunk = chunks[i];
+	int first = int(chunk >> 3);
+	int end = first + int(chunk & 7u) + 1;
+	for (int k = first; k < end; k++) check(readers[k]);
+}
+
+void finishWide()
+{
+	// Also runs when no cycle was handed over.
+	if (lid != 0 || state[3] == 0) return;
+	int pending = state[S_NEXT];
+	int work = state[S_NEXT_WORK];
+	bool again = pending + work > parameters[11] && state[S_FAILED] == 0 && state[S_DELTAS] + 1 < maxDeltas;
+	state[S_CHANGED] += state[S_PENDING];
+	state[S_PENDING] = pending;
+	state[S_SIDE] ^= 1;
+	state[S_DELTAS]++;
+	state[S_ROUNDS]++;
+	state[0] = again ? 0 : 1;
+	state[3] = again ? (pending + size - 1) / size : 0;
+	state[6] = 0;
+	if (again)
+	{
+		state[S_NEXT] = 0;
+		state[S_NEXT_WORK] = 0;
+		state[S_CHUNKS] = 0;
+	}
+}
+
+void main()
+{
+	lid = int(gl_LocalInvocationID.x);
+	size = int(gl_WorkGroupSize.x);
+	slotCount = parameters[1];
+	maxDeltas = parameters[5];
+
+	if (PASS == START || PASS == RESUME) simulate();
+	else if (PASS == APPLY) applyWide();
+	else if (PASS == SIZE) sizeCheck();
+	else if (PASS == CHECK) checkWide();
+	else finishWide();
 }

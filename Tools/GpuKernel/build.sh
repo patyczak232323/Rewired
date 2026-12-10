@@ -8,7 +8,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 glslangValidator -V --target-env vulkan1.0 "$here/simulate_step.comp" -o "$tmp/full.spv"
-spirv-opt -O --strip-debug "$tmp/full.spv" -o "$tmp/step.spv"
+spirv-opt --strip-debug "$tmp/full.spv" -o "$tmp/step.spv"
 
 {
 	cat <<'CS'
@@ -18,9 +18,7 @@ namespace DLS.Simulation
 	// GpuSimulator runs on the graphics card, as SPIR-V. Edit the .comp file instead.
 	internal static class GpuKernel
 	{
-		public const int BufferCount = 14;
-
-		// Words of the result buffer before the buzzers.
+				// Words of the result buffer before the buzzers.
 		public const int ResultWords = 4;
 
 		public const string SpirV =
