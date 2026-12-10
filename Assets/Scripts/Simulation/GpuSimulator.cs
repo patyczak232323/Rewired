@@ -84,6 +84,8 @@ namespace DLS.Simulation
 		// For people: what is simulating now, or why the chosen device is not.
 		public static string Status => status.Length > 0 ? status : "CPU";
 
+		public static bool IsRunningOnGpu => session != null;
+
 		public static int GateCount => netlist?.OpCount ?? 0;
 
 		internal static bool IsRunning(SimChip chip) => session != null && chip != null && ReferenceEquals(chip, root);

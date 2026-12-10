@@ -445,11 +445,10 @@ namespace DLS.Graphics
 
 
 		// The wheel lists the processor, then the graphics cards that can simulate.
-		static void DrawSimulationSetting(DrawSettings.UIThemeDLS theme, Vector2 pos, float right, Vector2 size)
+		static void DrawSimulationSetting(DrawSettings.UIThemeDLS theme, string[] devices, Vector2 pos, float right, Vector2 size)
 		{
 			UI.DrawText("Simulation", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 
-			string[] devices = simulationDevices is { IsCompletedSuccessfully: true } ? simulationDevices.Result : Array.Empty<string>();
 			string[] options = new string[devices.Length + 1];
 			options[0] = simulationDevices is { IsCompleted: true } && devices.Length == 0 ? $"CPU ({GpuSimulator.NoDeviceReason})" : "CPU";
 			for (int i = 0; i < devices.Length; i++) options[i + 1] = "BETA: " + ShortDeviceName(devices[i]);
@@ -508,7 +507,7 @@ namespace DLS.Graphics
 			float elementOriginRight = UI.Centre.x + regionWidth / 2;
 			Vector2 wheelSize = new(16, 2.5f);
 			Vector2 pos = new(labelOriginLeft, UI.Centre.y + 4);
-			const float rowSpacing = 3.5f;
+			const float rowSpacing = 3.1f;
 			using (UI.BeginBoundsScope(true))
 			{
 				Draw.ID backgroundPanelID = UI.ReservePanel();
@@ -543,7 +542,19 @@ namespace DLS.Graphics
 
 				// -- Simulation (experimental: on a graphics card) --
 				pos += Vector2.down * rowSpacing;
-				DrawSimulationSetting(theme, pos, elementOriginRight, new Vector2(24, wheelSize.y));
+				string[] devices = simulationDevices is { IsCompletedSuccessfully: true } ? simulationDevices.Result : Array.Empty<string>();
+				DrawSimulationSetting(theme, devices, pos, elementOriginRight, new Vector2(24, wheelSize.y));
+
+				// -- Speed test --
+				if (devices.Length > 0)
+				{
+					pos += Vector2.down * rowSpacing;
+					UI.DrawText("Speed test", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
+					if (UI.Button(SpeedTest.Running ? "MEASURING..." : "CPU VS GPU", theme.MainMenuButtonTheme, new Vector2(elementOriginRight, pos.y), new Vector2(14, wheelSize.y), !SpeedTest.Running, false, false, Anchor.CentreRight))
+					{
+						SpeedTest.Start(Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice) >= 0 ? EditedAppSettings.GpuSimulationDevice : devices[0]);
+					}
+				}
 
 				// -- Updates --
 				pos += Vector2.down * rowSpacing;
@@ -570,6 +581,13 @@ namespace DLS.Graphics
 			settingsButtonGroupStates[1] = true;
 
 			int buttonIndex = UI.HorizontalButtonGroup(settingsButtonGroupNames, settingsButtonGroupStates, theme.MainMenuButtonTheme, buttonPos, UI.PrevBounds.Width, UILayoutHelper.DefaultSpacing, 0, Anchor.TopLeft);
+
+			// The speed test's results, left of the settings.
+			string[] speedLines = SpeedTest.Report.Split('\n');
+			for (int i = 0; i < speedLines.Length; i++)
+			{
+				UI.DrawText(speedLines[i].TrimEnd('\r'), theme.FontRegular, theme.FontSizeRegular * 0.8f, new Vector2(1.5f, UI.Centre.y + 8 - i * 2), Anchor.CentreLeft, Color.white);
+			}
 
 			if (buttonIndex == 0)
 			{

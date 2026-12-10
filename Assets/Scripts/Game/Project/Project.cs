@@ -221,7 +221,7 @@ namespace DLS.Game
 			simThread.Start();
 		}
 
-		static void StopPreviousSimulationThread()
+		internal static void StopPreviousSimulationThread()
 		{
 			Thread previousThread = runningSimThread;
 			if (previousThread == null) return;
