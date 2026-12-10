@@ -343,9 +343,13 @@ namespace DLS.Simulation
 			FanoutStart = new int[SlotCount + 1];
 			foreach ((int slot, _) in reads) FanoutStart[slot + 1]++;
 			for (int i = 0; i < SlotCount; i++) FanoutStart[i + 1] += FanoutStart[i];
-			Fanout = new int[Math.Max(1, reads.Count)];
+			Fanout = new int[Math.Max(OpInts, reads.Count * OpInts)]; // a copy of each reading operation
 			int[] fill = (int[])FanoutStart.Clone();
-			foreach ((int slot, int op) in reads) Fanout[fill[slot]++] = op;
+			foreach ((int slot, int op) in reads)
+			{
+				int at = fill[slot]++;
+				for (int k = 0; k < OpInts; k++) Fanout[at * OpInts + k] = Ops[op * OpInts + k];
+			}
 		}
 
 		void BuildPinIndex()

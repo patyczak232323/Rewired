@@ -340,16 +340,17 @@ namespace DLS.Tests
 			int clock = Array.FindIndex(chip.InputPins, p => p.Name == "CLK");
 			RewiredEngine.StepsPerClockTransition = 1;
 
+			int batch = int.Parse(Environment.GetEnvironmentVariable("BATCH") ?? "50");
 			string line = project;
 			foreach (string on in new[] { string.Empty, device })
 			{
 				GpuSimulator.SelectedDevice = on;
 				void Run(int steps)
 				{
-					for (int i = 0; i < steps; i++)
+					for (int i = 0; i < steps;)
 					{
 						if (clock >= 0) inputs[clock].Pin.PlayerInputState = (uint)(i & 1);
-						RewiredEngine.RunStep(root, inputs, null);
+						i += RewiredEngine.RunSteps(root, inputs, null, clock >= 0 ? 1 : Math.Min(batch, steps - i));
 					}
 				}
 

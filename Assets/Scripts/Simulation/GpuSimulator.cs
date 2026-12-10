@@ -86,12 +86,16 @@ namespace DLS.Simulation
 
 		internal static bool IsRunning(SimChip chip) => session != null && chip != null && ReferenceEquals(chip, root);
 
+		// Something looks at pins after every single step.
+		internal static bool PinsAreWatched => SimulationWaveformRecorder.HasProbes || SimulationBreakpoints.Count > 0 || SimulationBenchmark.Active || SimulationProfiler.Enabled;
+
 		internal static int LastDeltaCycles { get; private set; }
 		internal static int LastGateEvaluations { get; private set; }
 		internal static bool LastSettleConverged { get; private set; } = true;
 
-		// Runs one step if the graphics card is chosen and can simulate this circuit.
-		internal static bool TryRunStep(SimChip chip, DevPinInstance[] inputPins, SimAudio audio)
+		// Runs steps, which all see the same inputs and keys, if the graphics card is chosen and
+		// can simulate this circuit.
+		internal static bool TryRunSteps(SimChip chip, DevPinInstance[] inputPins, SimAudio audio, int steps)
 		{
 			string device = selectedDevice;
 			if (session != null && (device != sessionDevice || !ReferenceEquals(chip, root) || SimulationReplayRecorder.Enabled)) Release();
@@ -109,7 +113,7 @@ namespace DLS.Simulation
 
 			try
 			{
-				RunStep(inputPins ?? Array.Empty<DevPinInstance>(), audio);
+				RunSteps(inputPins ?? Array.Empty<DevPinInstance>(), audio, steps);
 				return true;
 			}
 			catch (Exception e)
@@ -171,38 +175,48 @@ namespace DLS.Simulation
 			romContents = new uint[netlist.Roms.Count][];
 			for (int i = 0; i < romContents.Length; i++) romContents[i] = (uint[])netlist.Roms[i].chip.InternalState.Clone();
 
-			int[] buzzers = new int[Math.Max(1, netlist.Buzzers.Count * 2)];
-			for (int i = 0; i < netlist.Buzzers.Count; i++)
+			List<int> slotLists = new();
+			foreach ((SimChip _, int frequency, int volume) in netlist.Buzzers)
 			{
-				buzzers[i * 2] = netlist.Buzzers[i].frequencySlot;
-				buzzers[i * 2 + 1] = netlist.Buzzers[i].volumeSlot;
+				slotLists.Add(frequency);
+				slotLists.Add(volume);
+			}
+
+			int clockCount = 0;
+			foreach ((SimChip source, int slot) in netlist.Sources)
+			{
+				if (source.ChipType != ChipType.Clock) continue;
+				slotLists.Add(slot);
+				clockCount++;
 			}
 
 			parameters = new[]
 			{
 				netlist.OpCount,
+				netlist.SlotCount,
 				netlist.SequentialChips.Count,
 				netlist.Buzzers.Count,
+				clockCount,
 				// The limit of DeterministicSimulator, whose circuits have at least these gates.
 				Math.Max(256, netlist.OpCount + 64),
-				0, 0, 0 // set at every step
+				0, 0, 0, 0, 0 // set at every run
 			};
 
 			// In the order of simulate_step.comp.
 			Array[] buffers =
 			{
-				netlist.Ops.ToArray(),
+				netlist.Fanout,
 				NotEmpty(netlist.Operands.ToArray()),
 				netlist.FanoutStart,
-				netlist.Fanout,
+				netlist.Ops.ToArray(),
 				values,
-				new uint[netlist.OpCount],
-				new int[netlist.OpCount * 2],
-				new uint[Math.Max(netlist.OpCount, netlist.SequentialChips.Count)],
+				new uint[netlist.SlotCount],
+				new int[netlist.SlotCount * 2],
+				new uint[netlist.SlotCount],
 				NotEmpty(netlist.Memory.ToArray()),
 				NotEmpty(netlist.Sequential.ToArray()),
 				changes,
-				buzzers,
+				NotEmpty(slotLists.ToArray()),
 				result,
 				parameters
 			};
@@ -225,28 +239,30 @@ namespace DLS.Simulation
 			return chip.ChipType == ChipType.Pulse ? chip.InternalState[0] : 0;
 		}
 
-		static void RunStep(DevPinInstance[] inputPins, SimAudio audio)
+		static void RunSteps(DevPinInstance[] inputPins, SimAudio audio, int steps)
 		{
 			DeterministicSimulator.BeginExternalStep(audio);
-			Simulator.simulationFrame++;
 
 			changeCount = 0;
 			ApplyInputs(inputPins);
-			UpdateSources();
+			UpdateKeys();
 			UploadEditedMemory();
 			if (changeCount > 0) session.Write(ChangesBuffer, changes, 0, changeCount * 2);
-			parameters[4] = changeCount;
-			parameters[5] = evaluateAll ? 1 : 0;
-			parameters[6] = Simulator.simulationFrame;
+			parameters[6] = changeCount;
+			parameters[7] = evaluateAll ? 1 : 0;
+			parameters[8] = Simulator.simulationFrame + 1;
+			parameters[9] = steps;
+			parameters[10] = Simulator.stepsPerClockTransition;
 			session.Write(ParametersBuffer, parameters, 0, parameters.Length);
 			session.Run();
+			Simulator.simulationFrame += steps;
 			session.Read(ResultBuffer, result, result.Length);
 
 			evaluateAll = false;
 			pinsAreCurrent = false;
 			LastSettleConverged = result[0] != 0;
-			LastDeltaCycles = (int)result[1];
-			LastGateEvaluations = (int)result[2];
+			LastDeltaCycles = (int)result[1] / steps;
+			LastGateEvaluations = (int)result[2] / steps; // signals that changed
 
 			if (audio != null)
 			{
@@ -257,7 +273,7 @@ namespace DLS.Simulation
 				}
 			}
 
-			if (SimulationWaveformRecorder.HasProbes || SimulationBreakpoints.Count > 0) SynchronizePins();
+			if (PinsAreWatched) SynchronizePins();
 			DeterministicSimulator.EndExternalStep(LastDeltaCycles, LastGateEvaluations, LastSettleConverged);
 		}
 
@@ -309,15 +325,13 @@ namespace DLS.Simulation
 			}
 		}
 
-		static void UpdateSources()
+		static void UpdateKeys()
 		{
-			int clockSteps = Simulator.stepsPerClockTransition;
-			bool clockHigh = clockSteps != 0 && ((Simulator.simulationFrame / clockSteps) & 1) == 0;
-
 			for (int i = 0; i < sourceValues.Length; i++)
 			{
 				(SimChip chip, int slot) = netlist.Sources[i];
-				bool high = chip.ChipType == ChipType.Clock ? clockHigh : SimKeyboardHelper.KeyIsHeld((char)chip.InternalState[0]);
+				if (chip.ChipType == ChipType.Clock) continue; // the graphics card runs the clocks
+				bool high = SimKeyboardHelper.KeyIsHeld((char)chip.InternalState[0]);
 				uint value = high ? PinState.LogicHigh : PinState.LogicLow;
 				if (sourceValues[i] == value) continue;
 				sourceValues[i] = value;

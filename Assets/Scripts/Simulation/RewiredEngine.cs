@@ -86,8 +86,19 @@ namespace DLS.Simulation
 
 		public static void RunStep(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
 		{
-			if (GpuSimulator.TryRunStep(root, inputPins, audioState)) return;
+			if (GpuSimulator.TryRunSteps(root, inputPins, audioState, 1)) return;
 			DeterministicSimulator.RunSimulationStep(root, inputPins, audioState);
+		}
+
+		// Runs up to maxSteps steps and returns how many. On the GPU many steps in one go are
+		// much faster than one by one; they all see the same inputs and keys. Otherwise one step.
+		public static int RunSteps(SimChip root, DevPinInstance[] inputPins, SimAudio audioState, int maxSteps)
+		{
+			bool together = maxSteps > 1 && GpuSimulator.IsRunning(root) && !GpuSimulator.PinsAreWatched;
+			int steps = together ? maxSteps : 1;
+			if (GpuSimulator.IsRunning(root) && GpuSimulator.TryRunSteps(root, inputPins, audioState, steps)) return steps;
+			RunStep(root, inputPins, audioState);
+			return 1;
 		}
 
 		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
