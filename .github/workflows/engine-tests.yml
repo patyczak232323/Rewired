@@ -59,15 +59,13 @@ jobs:
           REWIRED_FORCE_INTERPRETER: "1"
         run: dotnet test Tools/EngineTests --no-build -nologo --filter "Category!=Benchmark"
 
-      # The GPU engine on PoCL, an OpenCL driver that runs on the processor.
+      # The GPU engine on lavapipe, a Vulkan driver that runs on the processor.
       - name: GPU engine tests
         env:
-          REWIRED_OPENCL_ANY_DEVICE: "1"
-          REWIRED_OPENCL_REQUIRED: "1"
-          # PoCL 6 crashes on the GPU program with its default method (an assertion in WorkitemLoops.cc).
-          POCL_WORK_GROUP_METHOD: cbs
+          REWIRED_GPU_ANY_DEVICE: "1"
+          REWIRED_GPU_REQUIRED: "1"
         run: |
-          sudo apt-get install -y -q --no-install-recommends pocl-opencl-icd ocl-icd-libopencl1
+          sudo apt-get install -y -q --no-install-recommends libvulkan1 mesa-vulkan-drivers
           dotnet test Tools/EngineTests --no-build -nologo --filter "FullyQualifiedName~GpuSimulatorTests"
 
       # In their own process: building large lookup tables in the background would otherwise

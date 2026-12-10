@@ -6,7 +6,7 @@ using DLS.Game;
 namespace DLS.Simulation
 {
 	// Experimental: runs the simulation on a graphics card (Settings > Simulation), through
-	// OpenCL so that NVIDIA, AMD and Intel cards all work.
+	// Vulkan so that NVIDIA, AMD and Intel cards all work.
 	//
 	// DeterministicSimulator still powers a circuit on and settles it after every edit. Once it
 	// has run a step, the whole circuit is flattened to gates (GpuNetlist) and the graphics
@@ -20,26 +20,28 @@ namespace DLS.Simulation
 	{
 		const int PreferredWorkGroupSize = 256;
 
+		// Bindings in simulate_step.comp.
+		const int ValuesBuffer = 4;
+		const int MemoryBuffer = 8;
+		const int ChangesBuffer = 10;
+		const int ResultBuffer = 12;
+		const int ParametersBuffer = 13;
+
 		static volatile string selectedDevice = string.Empty;
 		static volatile string status = string.Empty;
 
 		static SimChip root;
 		static GpuNetlist netlist;
-		static OpenCl.Session session;
+		static VulkanCompute.Session session;
 		static string sessionDevice;
 		// Stays set until the selection or the circuit changes, so a failure is not retried on every step.
 		static string failedDevice;
 		static SimChip failedRoot;
 
-		static IntPtr valuesBuffer;
-		static IntPtr memoryBuffer;
-		static IntPtr changesBuffer;
-		static IntPtr resultBuffer;
-		static int workGroupSize;
-		static int firstStepArgument; // the kernel arguments that change on every step start here
 		static bool evaluateAll;
 		static bool pinsAreCurrent;
 
+		static int[] parameters;
 		static uint[] values; // the last copy of the signals
 		static uint[] newValues;
 		static uint[] sequentialMemory;
@@ -54,18 +56,21 @@ namespace DLS.Simulation
 		static int[] inputSlots;
 		static uint[] inputValues;
 
-		// The GPUs that can simulate, fastest first. The first call loads the graphics drivers'
-		// OpenCL and can take a moment.
+		// The GPUs that can simulate, fastest first. The first call loads the graphics drivers
+		// and can take a moment.
 		public static string[] Devices
 		{
 			get
 			{
-				OpenCl.Device[] devices = OpenCl.Devices;
+				VulkanCompute.Device[] devices = VulkanCompute.Devices;
 				string[] names = new string[devices.Length];
 				for (int i = 0; i < names.Length; i++) names[i] = devices[i].Name;
 				return names;
 			}
 		}
+
+		// Why Devices is empty, in a few words.
+		public static string NoDeviceReason => VulkanCompute.Problem;
 
 		// The name of the device to simulate on; empty for the processor.
 		public static string SelectedDevice
@@ -126,7 +131,7 @@ namespace DLS.Simulation
 		{
 			if (failedDevice == device && ReferenceEquals(failedRoot, chip)) return false;
 
-			OpenCl.Device found = Array.Find(OpenCl.Devices, d => d.Name == device);
+			VulkanCompute.Device found = Array.Find(VulkanCompute.Devices, d => d.Name == device);
 			if (found == null)
 			{
 				Fail(chip, device, "device not found");
@@ -149,15 +154,10 @@ namespace DLS.Simulation
 			}
 		}
 
-		static void Start(SimChip chip, OpenCl.Device device)
+		static void Start(SimChip chip, VulkanCompute.Device device)
 		{
 			netlist = new GpuNetlist(chip);
 			if (netlist.OpCount == 0) throw new NotSupportedException("the circuit has no gates");
-
-			session = new OpenCl.Session(device, GpuKernel.Source, GpuKernel.Name);
-			sessionDevice = device.Name;
-			root = chip;
-			workGroupSize = Math.Min(PreferredWorkGroupSize, Math.Min(device.MaxWorkGroupSize, session.KernelMaxWorkGroupSize));
 
 			values = netlist.InitialValues.ToArray();
 			newValues = new uint[values.Length];
@@ -178,31 +178,38 @@ namespace DLS.Simulation
 				buzzers[i * 2 + 1] = netlist.Buzzers[i].volumeSlot;
 			}
 
-			valuesBuffer = session.CreateBuffer(values, false);
-			memoryBuffer = session.CreateBuffer(NotEmpty(netlist.Memory.ToArray()), false);
-			changesBuffer = session.CreateBuffer(changes, true);
-			resultBuffer = session.CreateBuffer(result, false);
+			parameters = new[]
+			{
+				netlist.OpCount,
+				netlist.SequentialChips.Count,
+				netlist.Buzzers.Count,
+				// The limit of DeterministicSimulator, whose circuits have at least these gates.
+				Math.Max(256, netlist.OpCount + 64),
+				0, 0, 0 // set at every step
+			};
 
-			int argument = 0;
-			session.SetBuffer(argument++, session.CreateBuffer(netlist.Ops.ToArray(), true));
-			session.SetBuffer(argument++, session.CreateBuffer(NotEmpty(netlist.Operands.ToArray()), true));
-			session.SetBuffer(argument++, session.CreateBuffer(netlist.FanoutStart, true));
-			session.SetBuffer(argument++, session.CreateBuffer(netlist.Fanout, true));
-			session.SetBuffer(argument++, valuesBuffer);
-			session.SetBuffer(argument++, session.CreateBuffer(new uint[netlist.OpCount], false));
-			session.SetBuffer(argument++, session.CreateBuffer(new int[netlist.OpCount * 2], false));
-			session.SetBuffer(argument++, session.CreateBuffer(new uint[Math.Max(netlist.OpCount, netlist.SequentialChips.Count)], false));
-			session.SetBuffer(argument++, memoryBuffer);
-			session.SetBuffer(argument++, session.CreateBuffer(NotEmpty(netlist.Sequential.ToArray()), true));
-			session.SetBuffer(argument++, changesBuffer);
-			session.SetBuffer(argument++, session.CreateBuffer(buzzers, true));
-			session.SetBuffer(argument++, resultBuffer);
-			session.SetInt(argument++, netlist.OpCount);
-			session.SetInt(argument++, netlist.SequentialChips.Count);
-			session.SetInt(argument++, netlist.Buzzers.Count);
-			// The limits of DeterministicSimulator, whose circuits have at least these gates.
-			session.SetInt(argument++, Math.Max(256, netlist.OpCount + 64));
-			firstStepArgument = argument;
+			// In the order of simulate_step.comp.
+			Array[] buffers =
+			{
+				netlist.Ops.ToArray(),
+				NotEmpty(netlist.Operands.ToArray()),
+				netlist.FanoutStart,
+				netlist.Fanout,
+				values,
+				new uint[netlist.OpCount],
+				new int[netlist.OpCount * 2],
+				new uint[Math.Max(netlist.OpCount, netlist.SequentialChips.Count)],
+				NotEmpty(netlist.Memory.ToArray()),
+				NotEmpty(netlist.Sequential.ToArray()),
+				changes,
+				buzzers,
+				result,
+				parameters
+			};
+			int workGroupSize = Math.Min(PreferredWorkGroupSize, device.MaxWorkGroupSize);
+			session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuKernel.SpirV), workGroupSize, buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
+			sessionDevice = device.Name;
+			root = chip;
 
 			boundInputs = null;
 			evaluateAll = true;
@@ -227,13 +234,13 @@ namespace DLS.Simulation
 			ApplyInputs(inputPins);
 			UpdateSources();
 			UploadEditedMemory();
-			if (changeCount > 0) session.Write(changesBuffer, changes, 0, changeCount * 2);
-
-			session.SetInt(firstStepArgument, changeCount);
-			session.SetInt(firstStepArgument + 1, evaluateAll ? 1 : 0);
-			session.SetInt(firstStepArgument + 2, Simulator.simulationFrame);
-			session.Run(workGroupSize, workGroupSize);
-			session.Read(resultBuffer, result, result.Length);
+			if (changeCount > 0) session.Write(ChangesBuffer, changes, 0, changeCount * 2);
+			parameters[4] = changeCount;
+			parameters[5] = evaluateAll ? 1 : 0;
+			parameters[6] = Simulator.simulationFrame;
+			session.Write(ParametersBuffer, parameters, 0, parameters.Length);
+			session.Run();
+			session.Read(ResultBuffer, result, result.Length);
 
 			evaluateAll = false;
 			pinsAreCurrent = false;
@@ -326,7 +333,7 @@ namespace DLS.Simulation
 				uint width = PulseWidth(i);
 				if (width == pulseWidths[i]) continue;
 				pulseWidths[i] = width;
-				session.Write(memoryBuffer, new[] { width }, netlist.SequentialChips[i].offset * 4, 1);
+				session.Write(MemoryBuffer, new[] { width }, netlist.SequentialChips[i].offset, 1);
 			}
 
 			for (int i = 0; i < romContents.Length; i++)
@@ -334,7 +341,7 @@ namespace DLS.Simulation
 				uint[] contents = netlist.Roms[i].chip.InternalState;
 				if (contents.AsSpan().SequenceEqual(romContents[i])) continue;
 				romContents[i] = (uint[])contents.Clone();
-				session.Write(memoryBuffer, romContents[i], netlist.Roms[i].offset * 4, romContents[i].Length);
+				session.Write(MemoryBuffer, romContents[i], netlist.Roms[i].offset, romContents[i].Length);
 				evaluateAll = true;
 			}
 		}
@@ -344,7 +351,7 @@ namespace DLS.Simulation
 		{
 			if (session == null || pinsAreCurrent) return;
 
-			session.Read(valuesBuffer, newValues, newValues.Length);
+			session.Read(ValuesBuffer, newValues, newValues.Length);
 			int[] pinStart = netlist.PinStart;
 			SimPin[] pins = netlist.Pins;
 			for (int slot = 0; slot < newValues.Length; slot++)
@@ -370,7 +377,7 @@ namespace DLS.Simulation
 
 			if (netlist.SequentialMemoryLength > 0)
 			{
-				session.Read(memoryBuffer, sequentialMemory, netlist.SequentialMemoryLength);
+				session.Read(MemoryBuffer, sequentialMemory, netlist.SequentialMemoryLength);
 				foreach ((SimChip chip, int offset) in netlist.SequentialChips)
 				{
 					// A pulse's first word is its width, which belongs to the editor.

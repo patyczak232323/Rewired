@@ -11,7 +11,7 @@ namespace DLS.Simulation
 	// Every distinct signal has a slot in one uint array, in the PinState format.
 	internal sealed class GpuNetlist
 	{
-		// Numbers shared with the kernel (GpuKernel.Source).
+		// Numbers shared with the kernel (simulate_step.comp).
 		public enum Op
 		{
 			Nand = 0, // A & B

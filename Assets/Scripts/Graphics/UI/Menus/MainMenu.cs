@@ -451,7 +451,7 @@ namespace DLS.Graphics
 
 			string[] devices = simulationDevices is { IsCompletedSuccessfully: true } ? simulationDevices.Result : Array.Empty<string>();
 			string[] options = new string[devices.Length + 1];
-			options[0] = "CPU";
+			options[0] = simulationDevices is { IsCompleted: true } && devices.Length == 0 ? $"CPU ({GpuSimulator.NoDeviceReason})" : "CPU";
 			for (int i = 0; i < devices.Length; i++) options[i + 1] = "BETA: " + ShortDeviceName(devices[i]);
 
 			int current = Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice) + 1;

@@ -10,8 +10,8 @@ using NUnit.Framework;
 namespace DLS.Tests
 {
 	// Runs circuits on the GPU and compares every pin with the gate-by-gate simulation on the
-	// processor, step by step. Needs OpenCL: without a GPU the tests are skipped, unless
-	// REWIRED_OPENCL_ANY_DEVICE=1 allows an OpenCL driver for the processor (CI uses PoCL).
+	// processor, step by step. Needs Vulkan: without a GPU the tests are skipped, unless
+	// REWIRED_GPU_ANY_DEVICE=1 allows a Vulkan driver for the processor (CI uses Mesa's lavapipe).
 	[TestFixture, NonParallelizable]
 	public class GpuSimulatorTests
 	{
@@ -22,8 +22,8 @@ namespace DLS.Tests
 		{
 			RewiredEngine.Reset();
 			device = GpuSimulator.Devices.FirstOrDefault();
-			if (device == null && Environment.GetEnvironmentVariable("REWIRED_OPENCL_REQUIRED") == "1") Assert.Fail("no OpenCL device");
-			if (device == null) Assert.Ignore("no OpenCL device");
+			if (device == null && Environment.GetEnvironmentVariable("REWIRED_GPU_REQUIRED") == "1") Assert.Fail(GpuSimulator.NoDeviceReason);
+			if (device == null) Assert.Ignore(GpuSimulator.NoDeviceReason);
 		}
 
 		[TearDown]
