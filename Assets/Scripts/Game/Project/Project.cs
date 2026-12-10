@@ -883,6 +883,7 @@ namespace DLS.Game
 					simLastMainThreadSyncFrame = mainThreadFrameCount;
 					// Update graphical state from sim
 					// Note: update graphical state even when paused so that subchips are automatically if viewed
+					RewiredEngine.SynchronizePins();
 					ViewedChip.UpdateStateFromSim(ViewedSimChip, !CanEditViewedChip);
 
 					// Log sim time

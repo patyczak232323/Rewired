@@ -72,6 +72,8 @@ namespace DLS.Simulation
 			set => enabled = value;
 		}
 
+		internal static bool HasProbes => Volatile.Read(ref probeCount) > 0;
+
 		public static int Capacity
 		{
 			get => capacity;

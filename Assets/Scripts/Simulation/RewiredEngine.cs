@@ -84,14 +84,34 @@ namespace DLS.Simulation
 				DeterministicSimulator.LastSettleConverged,
 				DeterministicSimulator.LastNonConvergenceDetails);
 
-		public static void RunStep(SimChip root, DevPinInstance[] inputPins, SimAudio audioState) =>
+		public static void RunStep(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
+		{
+			if (GpuSimulator.TryRunStep(root, inputPins, audioState)) return;
 			DeterministicSimulator.RunSimulationStep(root, inputPins, audioState);
+		}
 
-		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState) =>
+		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
+		{
+			if (GpuSimulator.IsRunning(root)) return;
 			DeterministicSimulator.EnsureInitialized(root, inputPins, audioState);
+		}
 
 		public static void SetInspectionChip(SimChip chip) =>
 			DeterministicSimulator.SetInspectionChip(chip);
+
+		// Call on the simulation thread before reading pins or displays. Does nothing unless the
+		// circuit is being simulated on the GPU.
+		public static void SynchronizePins()
+		{
+			try
+			{
+				GpuSimulator.SynchronizePins();
+			}
+			catch (Exception)
+			{
+				GpuSimulator.Release();
+			}
+		}
 
 		public static void UpdatePaused() =>
 			DeterministicSimulator.UpdateInPausedState();
@@ -144,6 +164,11 @@ namespace DLS.Simulation
 
 		public static void ApplyPendingModifications()
 		{
+			if (!Simulator.HasPendingModifications) return;
+
+			// The edit must not be undone by what the GPU thinks the circuit's state is.
+			GpuSimulator.Release();
+			GpuSimulator.ForgetFailure();
 			if (Simulator.ApplyModifications())
 			{
 				DeterministicSimulator.InvalidateTopology();
@@ -152,6 +177,8 @@ namespace DLS.Simulation
 
 		public static void Reset()
 		{
+			GpuSimulator.Release();
+			GpuSimulator.ForgetFailure();
 			Simulator.Reset();
 			DeterministicSimulator.Reset();
 		}
@@ -159,11 +186,17 @@ namespace DLS.Simulation
 		internal static void InvalidateTopology() =>
 			DeterministicSimulator.InvalidateTopology();
 
-		internal static void MaterializeStateForSnapshot(SimChip root) =>
+		internal static void MaterializeStateForSnapshot(SimChip root)
+		{
+			SynchronizePins();
 			DeterministicSimulator.MaterializeStateForSnapshot(root);
+		}
 
-		internal static void PrepareForSnapshotRestore(SimChip root) =>
+		internal static void PrepareForSnapshotRestore(SimChip root)
+		{
+			GpuSimulator.Release();
 			DeterministicSimulator.PrepareForSnapshotRestore(root);
+		}
 
 		internal static void RestoreSimulationFrame(int frame) =>
 			Simulator.simulationFrame = frame;

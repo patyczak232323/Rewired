@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using DLS.Description;
 using DLS.Game;
 using DLS.Game.Updates;
@@ -31,6 +32,7 @@ namespace DLS.Graphics
 		static readonly string[] SettingsWheelFullScreenOptions = { "OFF", "MAXIMIZED", "BORDERLESS", "EXCLUSIVE" };
 		static readonly FullScreenMode[] FullScreenModes = { FullScreenMode.Windowed, FullScreenMode.MaximizedWindow, FullScreenMode.FullScreenWindow, FullScreenMode.ExclusiveFullScreen };
 		static readonly string[] SettingsWheelVSyncOptions = { "DISABLED", "ENABLED" };
+		static Task<string[]> simulationDevices;
 		static readonly string[] SettingsWheelRenderingOptions = { "STANDARD", "GPU (BETA)" };
 
 		static readonly Func<string, bool> projectNameValidator = ProjectNameValidator;
@@ -442,8 +444,34 @@ namespace DLS.Graphics
 		}
 
 
+		// The wheel lists the processor, then the graphics cards that can simulate.
+		static void DrawSimulationSetting(DrawSettings.UIThemeDLS theme, Vector2 pos, float right, Vector2 size)
+		{
+			UI.DrawText("Simulation", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
+
+			string[] devices = simulationDevices is { IsCompletedSuccessfully: true } ? simulationDevices.Result : Array.Empty<string>();
+			string[] options = new string[devices.Length + 1];
+			options[0] = "CPU";
+			for (int i = 0; i < devices.Length; i++) options[i + 1] = "BETA: " + ShortDeviceName(devices[i]);
+
+			int current = Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice) + 1;
+			int chosen = UI.WheelSelector(current, options, new Vector2(right, pos.y), size, theme.OptionsWheel, Anchor.CentreRight, enabled: devices.Length > 0);
+			// A chosen card that is missing right now stays chosen.
+			if (chosen != current) EditedAppSettings.GpuSimulationDevice = chosen == 0 ? string.Empty : devices[chosen - 1];
+		}
+
+		static string ShortDeviceName(string name)
+		{
+			foreach (string noise in new[] { "(R)", "(TM)", "NVIDIA ", "AMD ", "Intel ", " Graphics" }) name = name.Replace(noise, "");
+			name = name.Trim();
+			return name.Length > 20 ? name.Substring(0, 20) : name;
+		}
+
 		static void OnSettingsMenuOpened()
 		{
+			// Looking for graphics cards loads their drivers, so it does not hold up the menu.
+			simulationDevices ??= Task.Run(() => GpuSimulator.Devices);
+
 			// Automatically select whichever resolution option is closest to current window size
 			WheelSelectorState resolutionWheelState = UI.GetWheelSelectorState(ID_DisplayResolutionWheel);
 			int closestMatchError = int.MaxValue;
@@ -480,6 +508,7 @@ namespace DLS.Graphics
 			float elementOriginRight = UI.Centre.x + regionWidth / 2;
 			Vector2 wheelSize = new(16, 2.5f);
 			Vector2 pos = new(labelOriginLeft, UI.Centre.y + 4);
+			const float rowSpacing = 3.5f;
 			using (UI.BeginBoundsScope(true))
 			{
 				Draw.ID backgroundPanelID = UI.ReservePanel();
@@ -494,11 +523,11 @@ namespace DLS.Graphics
 				EditedAppSettings.ResolutionY = Resolutions[resIndex].y;
 
 				// -- Full screen --
-				pos += Vector2.down * 4;
+				pos += Vector2.down * rowSpacing;
 				UI.DrawText("Fullscreen", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 				int fullScreenSettingIndex = UI.WheelSelector(ID_FullscreenWheel, SettingsWheelFullScreenOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
 				EditedAppSettings.fullscreenMode = FullScreenModes[fullScreenSettingIndex];
-				pos += Vector2.down * 4;
+				pos += Vector2.down * rowSpacing;
 
 				// -- Vsync --
 				UI.DrawText("VSync", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
@@ -506,20 +535,24 @@ namespace DLS.Graphics
 				EditedAppSettings.VSyncEnabled = vsyncSetting == 1;
 
 				// -- Rendering (experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser) --
-				pos += Vector2.down * 4;
+				pos += Vector2.down * rowSpacing;
 				bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
 				UI.DrawText("Rendering", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 				int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight, enabled: gpuAvailable);
 				if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
 
+				// -- Simulation (experimental: on a graphics card) --
+				pos += Vector2.down * rowSpacing;
+				DrawSimulationSetting(theme, pos, elementOriginRight, new Vector2(24, wheelSize.y));
+
 				// -- Updates --
-				pos += Vector2.down * 4;
+				pos += Vector2.down * rowSpacing;
 				UI.DrawText("Check for updates at start", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 				int updateSetting = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
 				EditedAppSettings.DisableUpdateCheck = updateSetting == 0;
 
 				// -- Key bindings --
-				pos += Vector2.down * 4;
+				pos += Vector2.down * rowSpacing;
 				UI.DrawText("Keyboard shortcuts", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 				Vector2 keyBindingsButtonSize = new(14, wheelSize.y);
 				if (UI.Button("KEYBINDINGS", theme.MainMenuButtonTheme, new Vector2(elementOriginRight, pos.y), keyBindingsButtonSize, true, false, false, Anchor.CentreRight))
