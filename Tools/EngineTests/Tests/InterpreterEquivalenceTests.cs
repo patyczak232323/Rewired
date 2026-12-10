@@ -253,6 +253,69 @@ namespace DLS.Tests
 			Assert.IsTrue(CompareExecutors(description, library, new Random(3), expectNonConvergence: true));
 		}
 
+		// Eight copies of one circuit share words (LaneProgram). In the rings some lanes
+		// oscillate while others are still, so a run that does not converge hands a half-settled
+		// state back to single gates; crossed copies need wiring between their lanes.
+		[TestCase(false, false)]
+		[TestCase(false, true)]
+		[TestCase(true, false)]
+		[TestCase(true, true)]
+		public void SettlingMatchesFullSweepsWithLanes(bool rings, bool crossed)
+		{
+			ChipLibrary library = TestLibrary.Create();
+			ChipBuilder chip = new("Lanes");
+			PinAddress bus = chip.Input("D", PinBitCount.Bit8);
+			PinAddress enable = chip.Input("EN");
+			string splitName = ChipTypeHelper.GetName(ChipType.Split_8To1Bit);
+			string mergeName = ChipTypeHelper.GetName(ChipType.Merge_1To8Bit);
+			ChipDescription splitChip = library.GetChipDescription(splitName), mergeChip = library.GetChipDescription(mergeName);
+			int split = chip.Chip(splitName), merge = chip.Chip(mergeName);
+			chip.Wire(bus, new PinAddress(split, splitChip.InputPins[0].ID));
+			string nand = ChipTypeHelper.GetName(ChipType.Nand);
+
+			int[] first = new int[8], last = new int[8];
+			for (int i = 0; i < 8; i++)
+			{
+				PinAddress bit = new(split, splitChip.OutputPins[i].ID);
+				if (rings)
+				{
+					// Three inverters in a ring, running while the bit is high.
+					first[i] = chip.Chip(nand);
+					int second = chip.Nand(ChipBuilder.NandOutput(first[i]), ChipBuilder.NandOutput(first[i]));
+					last[i] = chip.Nand(ChipBuilder.NandOutput(second), ChipBuilder.NandOutput(second));
+					chip.Wire(bit, new PinAddress(first[i], ChipBuilder.NandInA));
+				}
+				else
+				{
+					// A latch that follows the bit while EN is high.
+					int set = chip.Nand(bit, enable);
+					int inverted = chip.Nand(bit, bit);
+					int reset = chip.Nand(ChipBuilder.NandOutput(inverted), enable);
+					first[i] = chip.Chip(nand);
+					last[i] = chip.Nand(ChipBuilder.NandOutput(first[i]), ChipBuilder.NandOutput(reset));
+					chip.Wire(ChipBuilder.NandOutput(set), new PinAddress(first[i], ChipBuilder.NandInA));
+				}
+			}
+
+			for (int i = 0; i < 8; i++)
+			{
+				// Crossed: the feedback comes from the next copy, which is another lane.
+				int from = crossed ? (i + 1) % 8 : i;
+				chip.Wire(ChipBuilder.NandOutput(last[from]), new PinAddress(first[i], ChipBuilder.NandInB));
+				chip.Wire(ChipBuilder.NandOutput(last[i]), new PinAddress(merge, mergeChip.InputPins[i].ID));
+			}
+
+			PinAddress output = chip.Output("Q", PinBitCount.Bit8);
+			chip.Wire(new PinAddress(merge, mergeChip.OutputPins[0].ID), output);
+			ChipDescription description = chip.Build();
+			library.NotifyChipSaved(description, false);
+
+			CompiledFeedbackProgram program = FeedbackJitCompiler.TryCompileStandalone(
+				RewiredEngine.BuildChip(description, library), description.Name);
+			Assert.IsNotNull(program.Lanes, "the copies should share words");
+			Assert.IsTrue(CompareExecutors(description, library, new Random(5), expectNonConvergence: rings && !crossed));
+		}
+
 		[Test]
 		public void SettlingMatchesFullSweepsOnEveryPrimitive()
 		{

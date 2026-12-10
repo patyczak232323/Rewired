@@ -58,6 +58,12 @@ namespace DLS.Simulation
 		// operations that read it (compressed rows: readers[readerStart[s]..readerStart[s+1])).
 		readonly int[] operationStart;
 		readonly bool[] operationInRun;
+		// One record of SettleStride ints per operation, so Settle finds everything about an
+		// operation side by side: [operandA, operandB, destination, firstReader, endReader].
+		// operandA is -1 for operations that are not a NAND of two slots (see Evaluate).
+		// Operations are named by the offset of their record, also in readers.
+		const int SettleStride = 5;
+		readonly int[] settleTable;
 		readonly int[] readerStart;
 		readonly int[] readers;
 
@@ -162,7 +168,23 @@ namespace DLS.Simulation
 			for (int i = 1; i < readerStart.Length; i++) readerStart[i] += readerStart[i - 1];
 			readers = new int[reads.Count];
 			int[] fill = (int[])readerStart.Clone();
-			foreach ((int slot, int operation) in reads) readers[fill[slot]++] = operation;
+			// An operation that reads a slot twice (a NAND used as NOT) is listed twice; marking
+			// ignores the second.
+			foreach ((int slot, int operation) in reads) readers[fill[slot]++] = operation * SettleStride;
+
+			settleTable = new int[count * SettleStride];
+			for (int operation = 0; operation < count; operation++)
+			{
+				int pc = operationStart[operation];
+				bool nand = operationInRun[operation];
+				int destination = nand ? code[pc + 2] : code[pc + 1];
+				int record = operation * SettleStride;
+				settleTable[record] = nand ? code[pc] : -1;
+				settleTable[record + 1] = nand ? code[pc + 1] : -1;
+				settleTable[record + 2] = destination;
+				settleTable[record + 3] = readerStart[destination];
+				settleTable[record + 4] = readerStart[destination + 1];
+			}
 		}
 
 		// The operands a general (not run) operation at pc reads; constants are negative.
@@ -181,6 +203,35 @@ namespace DLS.Simulation
 			builder.Ops[i] == Op.Nand && builder.SlotA[i] >= 0 && builder.SlotB[i] >= 0;
 
 		public int OperationCount => operationCount;
+
+		// The operations one by one, for LaneProgram.
+		internal bool IsSlotNand(int operation) => operationInRun[operation];
+		internal int KindOf(int operation) => operationInRun[operation] ? (int)Op.Nand : code[operationStart[operation]];
+		internal int DestinationOf(int operation) => settleTable[operation * SettleStride + 2];
+
+		internal void NandOperands(int operation, out int a, out int b)
+		{
+			a = settleTable[operation * SettleStride];
+			b = settleTable[operation * SettleStride + 1];
+		}
+
+		// Whether an operation takes one bit of a slot, and which.
+		internal bool IsBitOfSlot(int operation, out int slot, out int bit)
+		{
+			int pc = operationStart[operation];
+			slot = bit = 0;
+			if (operationInRun[operation] || (Op)code[pc] != Op.ShiftMask || code[pc + 2] < 0) return false;
+			slot = code[pc + 2];
+			bit = code[pc + 4];
+			return true;
+		}
+
+		internal IEnumerable<int> OperandsOfOperation(int operation)
+		{
+			if (!operationInRun[operation]) return OperandsOf(operationStart[operation]);
+			NandOperands(operation, out int a, out int b);
+			return new[] { a, b };
+		}
 
 		public void Run(uint[] read, uint[] write)
 		{
@@ -272,17 +323,11 @@ namespace DLS.Simulation
 			}
 		}
 
-		// What one operation writes, computed from state, exactly as Run computes it.
-		uint Evaluate(int operation, uint[] state, out int destination)
+		// What an operation that is not in a NAND run writes, computed from state, exactly as
+		// Run computes it.
+		internal uint Evaluate(int operation, uint[] state)
 		{
 			int pc = operationStart[operation];
-			if (operationInRun[operation])
-			{
-				destination = code[pc + 2];
-				return ((state[code[pc]] & state[code[pc + 1]]) ^ 1u) & 1u;
-			}
-
-			destination = code[pc + 1];
 			int a = code[pc + 2];
 			uint valueA = a >= 0 ? state[a] : constants[~a];
 
@@ -347,15 +392,16 @@ namespace DLS.Simulation
 			internal int[] DirtyList;
 			internal int DirtyCount;
 			internal int[] Batch;
-			internal readonly int[] StagedSlot;
+			internal readonly int[] StagedRecord;
 			internal readonly uint[] StagedValue;
 
 			public SettleState(GateProgram program)
 			{
-				Dirty = new bool[program.operationCount];
+				// Indexed by record, like the lists hold them.
+				Dirty = new bool[program.operationCount * SettleStride];
 				DirtyList = new int[program.operationCount];
 				Batch = new int[program.operationCount];
-				StagedSlot = new int[program.operationCount];
+				StagedRecord = new int[program.operationCount];
 				StagedValue = new uint[program.operationCount];
 			}
 		}
@@ -369,14 +415,14 @@ namespace DLS.Simulation
 
 		public void MarkAll(SettleState work)
 		{
-			for (int i = 0; i < operationCount; i++) MarkDirty(work, i);
+			for (int i = 0; i < operationCount; i++) MarkDirty(work, i * SettleStride);
 		}
 
-		static void MarkDirty(SettleState work, int operation)
+		static void MarkDirty(SettleState work, int record)
 		{
-			if (work.Dirty[operation]) return;
-			work.Dirty[operation] = true;
-			work.DirtyList[work.DirtyCount++] = operation;
+			if (work.Dirty[record]) return;
+			work.Dirty[record] = true;
+			work.DirtyList[work.DirtyCount++] = record;
 		}
 
 		// The same fixed-point iteration as running full sweeps (each reads the state of the
@@ -389,41 +435,65 @@ namespace DLS.Simulation
 		// change), or maxSweeps without convergence, leaving the state of that last sweep.
 		public int Settle(uint[] state, SettleState work, int maxSweeps, out bool converged)
 		{
+			// This is where a big circuit spends most of its time, so everything the loops
+			// touch is a local variable and no call is made per gate.
+			int[] table = settleTable;
+			int[] readers = this.readers;
+			bool[] dirty = work.Dirty;
+			int[] stagedRecord = work.StagedRecord;
+			uint[] stagedValue = work.StagedValue;
+			int[] batch = work.DirtyList;
+			int[] nextBatch = work.Batch;
+			int batchCount = work.DirtyCount;
+			converged = false;
+			int sweeps = maxSweeps;
+
 			for (int sweep = 0; sweep < maxSweeps; sweep++)
 			{
-				// This sweep's operations; the list collects those of the next one.
-				int batchCount = work.DirtyCount;
-				(work.Batch, work.DirtyList) = (work.DirtyList, work.Batch);
-				work.DirtyCount = 0;
-
 				int staged = 0;
 				for (int i = 0; i < batchCount; i++)
 				{
-					int operation = work.Batch[i];
-					work.Dirty[operation] = false;
-					uint value = Evaluate(operation, state, out int destination);
-					if (value == state[destination]) continue;
-					work.StagedSlot[staged] = destination;
-					work.StagedValue[staged] = value;
+					int record = batch[i];
+					dirty[record] = false;
+					int a = table[record];
+					uint value = a >= 0
+						? ~(state[a] & state[table[record + 1]]) & 1u
+						: Evaluate(record / SettleStride, state);
+					if (value == state[table[record + 2]]) continue;
+					stagedRecord[staged] = record;
+					stagedValue[staged] = value;
 					staged++;
 				}
 
+				batchCount = 0;
 				if (staged == 0)
 				{
 					converged = true;
-					return sweep + 1;
+					sweeps = sweep + 1;
+					break;
 				}
 
 				for (int i = 0; i < staged; i++)
 				{
-					int slot = work.StagedSlot[i];
-					state[slot] = work.StagedValue[i];
-					MarkReaders(work, slot);
+					int record = stagedRecord[i];
+					state[table[record + 2]] = stagedValue[i];
+					int end = table[record + 4];
+					for (int r = table[record + 3]; r < end; r++)
+					{
+						int reader = readers[r];
+						if (dirty[reader]) continue;
+						dirty[reader] = true;
+						nextBatch[batchCount++] = reader;
+					}
 				}
+
+				(batch, nextBatch) = (nextBatch, batch);
 			}
 
-			converged = false;
-			return maxSweeps;
+			work.DirtyList = batch;
+			work.Batch = nextBatch;
+			work.DirtyCount = batchCount;
+			return sweeps;
 		}
 
 		// A signal read by an operation: a slot of the read array, or a constant.

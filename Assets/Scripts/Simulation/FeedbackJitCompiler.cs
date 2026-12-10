@@ -13,7 +13,7 @@ namespace DLS.Simulation
 	// becomes one GateProgram whose sweeps read only the previous delta-cycle state and
 	// write the next one, preserving the deterministic solver's simultaneous-update
 	// semantics. The executor settles it by evaluating only the operations whose inputs
-	// changed (GateProgram.Settle), on every platform: generated code that ran full sweeps
+	// changed (GateProgram.Settle, and LaneProgram for similar gates), on every platform: generated code that ran full sweeps
 	// was about half as fast on the example projects, because a sweep evaluated every gate
 	// although few change. The normal deterministic engine still performs power-on
 	// settling; only after that fixed point is reached is the executor synchronized and
@@ -499,6 +499,9 @@ namespace DLS.Simulation
 		public readonly double CompileMilliseconds;
 
 		public readonly GateProgram Program;
+		// Runs Program with similar gates side by side once it has settled; null when the chip
+		// has too few of them.
+		public readonly LaneProgram Lanes;
 
 		public CompiledFeedbackProgram(
 			GateProgram program,
@@ -514,6 +517,7 @@ namespace DLS.Simulation
 			Program = program;
 			this.outputSlots = outputSlots;
 			this.outputConstants = outputConstants;
+			Lanes = LaneProgram.TryCreate(program, scratchCount, Array.FindAll(outputSlots, slot => slot >= 0));
 			ScratchCount = scratchCount;
 			InputCount = inputCount;
 			OutputCount = outputCount;
@@ -593,6 +597,10 @@ namespace DLS.Simulation
 		// settled state that Settle may start from (else every operation is evaluated once).
 		readonly GateProgram.SettleState settleState;
 		bool settled;
+		// Once settled, the gates that share words live in them (after the slots in current)
+		// and their slots are stale until lanes.Unpack. Null: every gate lives in its slot.
+		readonly LaneProgram lanes;
+		bool packed;
 
 		public bool Ready { get; private set; }
 		public bool Disabled => disabled;
@@ -605,7 +613,8 @@ namespace DLS.Simulation
 		{
 			this.program = program;
 			this.primitiveOutputPins = primitiveOutputPins;
-			current = new uint[program.ScratchCount];
+			lanes = fullSweeps ? null : program.Lanes;
+			current = new uint[lanes?.StateLength ?? program.ScratchCount];
 			next = new uint[program.ScratchCount];
 			outputs = new uint[program.OutputCount];
 			lastStableInputs = new uint[program.InputCount];
@@ -626,6 +635,7 @@ namespace DLS.Simulation
 
 			hasStableInputSnapshot = false;
 			settled = false;
+			packed = false;
 			Ready = true;
 		}
 
@@ -637,6 +647,7 @@ namespace DLS.Simulation
 		public void MaterializeState()
 		{
 			if (!Ready) return;
+			if (packed) lanes.Unpack(current);
 
 			int slot = program.InputCount;
 			for (int i = 0; i < primitiveOutputPins.Length && slot < current.Length; i++, slot++)
@@ -684,7 +695,24 @@ namespace DLS.Simulation
 			int maxSweeps = Math.Max(256, program.PrimitiveNodeCount + 64);
 			bool converged = false;
 
-			if (settleState != null)
+			if (packed)
+			{
+				// Same result as below, with similar gates side by side; see LaneProgram.
+				for (int i = 0; i < inputCount; i++)
+				{
+					uint state = chip.InputPins[i].State;
+					if (current[i] != state) lanes.SetSlot(current, i, state);
+				}
+
+				sweepCount = lanes.Settle(current, maxSweeps, out converged);
+				if (!converged)
+				{
+					lanes.Unpack(current);
+					packed = false;
+					settled = false;
+				}
+			}
+			else if (settleState != null)
 			{
 				// Same result as the full sweeps below; see GateProgram.Settle.
 				GateProgram gates = program.Program;
@@ -699,6 +727,11 @@ namespace DLS.Simulation
 				// Settle works in current alone; next is only used by the full-sweep loop.
 				sweepCount = gates.Settle(current, settleState, maxSweeps, out converged);
 				settled = converged;
+				if (converged && lanes != null)
+				{
+					lanes.Pack(current);
+					packed = true;
+				}
 			}
 			else
 			{
