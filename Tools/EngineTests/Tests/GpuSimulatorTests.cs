@@ -156,8 +156,8 @@ namespace DLS.Tests
 			PinAddress[] bits = AddAll(ChipType.Split_8To1Bit, a);
 			PinAddress[] low = AddAll(ChipType.Split_4To1Bit, nibbles[1]);
 			PinAddress whole = Add(ChipType.Merge_4To8Bit, nibbles[1], nibbles[0]);
-			PinAddress swapped = Add(ChipType.Merge_1To8Bit, bits.Reverse().ToArray());
-			PinAddress four = Add(ChipType.Merge_1To4Bit, low.Reverse().ToArray());
+			PinAddress swapped = Add(ChipType.Merge_1To8Bit, Enumerable.Reverse(bits).ToArray());
+			PinAddress four = Add(ChipType.Merge_1To4Bit, Enumerable.Reverse(low).ToArray());
 			PinAddress[] rom = AddAll(ChipType.Rom_256x16, swapped);
 
 			PinAddress enable = bits[0];
