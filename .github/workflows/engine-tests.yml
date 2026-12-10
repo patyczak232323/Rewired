@@ -64,6 +64,8 @@ jobs:
         env:
           REWIRED_OPENCL_ANY_DEVICE: "1"
           REWIRED_OPENCL_REQUIRED: "1"
+          # PoCL 6 crashes on the GPU program with its default method (an assertion in WorkitemLoops.cc).
+          POCL_WORK_GROUP_METHOD: cbs
         run: |
           sudo apt-get install -y -q --no-install-recommends pocl-opencl-icd ocl-icd-libopencl1
           dotnet test Tools/EngineTests --no-build -nologo --filter "FullyQualifiedName~GpuSimulatorTests"
