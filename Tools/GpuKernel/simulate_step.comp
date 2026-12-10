@@ -31,14 +31,17 @@ BUFFER(13, readonly, int, parameters);
 
 const uint DISCONNECTED = 0xFFFF0000u;
 const uint ONE_BIT = 0x00010001u;
-const int WIDE_FANOUT = 16;
-const int MAX_WIDE = 128;
+const int WIDE_FANOUT = 64;
+const int MAX_WIDE = 64;
+const int LIST_LENGTH = 3072;
+const int OWN_SLOTS = 4; // signals per invocation whose readers are listed at a time
 const uint MAX_CHANGES = 255u;
 
-// Per half of the queue: signals queued, and signals in wide.
-shared int counts[2];
-shared int wideCounts[2];
-shared int wide[MAX_WIDE];
+shared int counts[2]; // signals queued, per half of the queue
+shared int list[LIST_LENGTH]; // gates to evaluate: indices in readers
+shared int listCount;
+shared int wide[MAX_WIDE]; // signals with many readers
+shared int wideCount;
 shared int tooMany;
 shared int action;
 
@@ -155,8 +158,76 @@ void nextSide()
 	if (lid == 0)
 	{
 		counts[side] = 0;
-		wideCounts[side] = 0;
+		listCount = 0;
+		wideCount = 0;
 	}
+}
+
+int left[OWN_SLOTS];
+
+void apply(int slot, uint epoch)
+{
+	uint state = flags[slot];
+	uint times = (state >> 10) == epoch ? (state >> 2) & 255u : 0u;
+	if (times >= MAX_CHANGES) tooMany = 1;
+	else times++;
+	flags[slot] = (epoch << 10) | (times << 2);
+	values[slot] = staged[slot];
+}
+
+// Lists the gates reading a signal, to be shared out between the invocations. False if there
+// is no more room: then the caller has to check them itself.
+bool listReaders(int slot)
+{
+	int first = fanoutStart[slot];
+	int count = fanoutStart[slot + 1] - first;
+	if (count == 0) return true;
+	if (count <= WIDE_FANOUT)
+	{
+		int at = atomicAdd(listCount, count);
+		if (at + count <= LIST_LENGTH)
+		{
+			for (int i = 0; i < count; i++) list[at + i] = first + i;
+			return true;
+		}
+
+		// Leaves unused room in the list.
+		for (int i = at; i < LIST_LENGTH; i++) list[i] = -1;
+		return false;
+	}
+
+	// A signal with many readers (a clock) is listed only once.
+	int at = atomicAdd(wideCount, 1);
+	if (at >= MAX_WIDE) return false;
+	wide[at] = slot;
+	return true;
+}
+
+// Checks the listed gates and those of this invocation's left signals; returns how many
+// signals change next.
+int checkListed(int leftCount)
+{
+	int count = min(listCount, LIST_LENGTH);
+	for (int i = lid; i < count; i += size)
+	{
+		if (list[i] >= 0) check(readers[list[i]]);
+	}
+
+	for (int k = 0; k < leftCount; k++)
+	{
+		int end = fanoutStart[left[k] + 1];
+		for (int i = fanoutStart[left[k]]; i < end; i++) check(readers[i]);
+	}
+
+	int wides = min(wideCount, MAX_WIDE);
+	for (int k = 0; k < wides; k++)
+	{
+		int first = fanoutStart[wide[k]];
+		int end = fanoutStart[wide[k] + 1];
+		for (int i = first + lid; i < end; i += size) check(readers[i]);
+	}
+
+	return finishPushing();
 }
 
 void settle(int pending, uint epoch)
@@ -173,55 +244,55 @@ void settle(int pending, uint epoch)
 			break;
 		}
 
-		// ---- Apply the changes ----
 		nextSide();
-		for (int i = lid; i < pending; i += size)
+		int next;
+		if (pending <= size * OWN_SLOTS)
 		{
-			int slot = queue[batch + i];
-			uint state = flags[slot];
-			uint times = (state >> 10) == epoch ? (state >> 2) & 255u : 0u;
-			if (times >= MAX_CHANGES) tooMany = 1;
-			else times++;
-			flags[slot] = (epoch << 10) | (times << 2);
-			values[slot] = staged[slot];
-		}
-
-		sync();
-		failed = tooMany != 0;
-
-		// ---- Evaluate the gates reading them ----
-		for (int i = lid; i < pending; i += size)
-		{
-			int slot = queue[batch + i];
-			int first = fanoutStart[slot];
-			int end = fanoutStart[slot + 1];
-			if (end - first > WIDE_FANOUT)
+			// Few changes: listing the gates to evaluate takes one pass together with
+			// applying the changes, and every invocation then gets as many of them.
+			int leftCount = 0;
+			for (int i = lid; i < pending; i += size)
 			{
-				// A signal with many readers (a clock) is shared out between all invocations.
-				int at = atomicAdd(wideCounts[side], 1);
-				if (at < MAX_WIDE)
-				{
-					wide[at] = slot;
-					continue;
-				}
+				int slot = queue[batch + i];
+				apply(slot, epoch);
+				if (!listReaders(slot)) left[leftCount++] = slot;
 			}
 
-			for (int k = first; k < end; k++) check(readers[k]);
-		}
-
-		int next = finishPushing();
-		int wideCount = min(wideCounts[side], MAX_WIDE);
-		if (wideCount > 0)
-		{
 			sync();
-			for (int k = 0; k < wideCount; k++)
-			{
-				int slot = wide[k];
-				int end = fanoutStart[slot + 1];
-				for (int i = fanoutStart[slot] + lid; i < end; i += size) check(readers[i]);
-			}
+			failed = tooMany != 0;
+			next = checkListed(leftCount);
+		}
+		else
+		{
+			for (int i = lid; i < pending; i += size) apply(queue[batch + i], epoch);
+			sync();
+			failed = tooMany != 0;
 
-			next = finishPushing();
+			next = 0;
+			for (int block = 0; block < pending; block += size * OWN_SLOTS)
+			{
+				if (block > 0)
+				{
+					if (lid == 0)
+					{
+						listCount = 0;
+						wideCount = 0;
+					}
+
+					sync();
+				}
+
+				int leftCount = 0;
+				int end = min(pending, block + size * OWN_SLOTS);
+				for (int i = block + lid; i < end; i += size)
+				{
+					int slot = queue[batch + i];
+					if (!listReaders(slot)) left[leftCount++] = slot;
+				}
+
+				sync();
+				next = checkListed(leftCount);
+			}
 		}
 
 		changed += uint(pending);
@@ -330,8 +401,6 @@ void main()
 	{
 		counts[0] = 0;
 		counts[1] = 0;
-		wideCounts[0] = 0;
-		wideCounts[1] = 0;
 		tooMany = 0;
 	}
 
