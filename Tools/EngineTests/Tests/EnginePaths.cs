@@ -19,7 +19,9 @@ namespace DLS.Tests
 	// circuit through each execution path and compare the results with the reference.
 	public static class EnginePaths
 	{
-		static readonly TimeSpan LutTimeout = TimeSpan.FromSeconds(60);
+		// Generous: PIX8's ALU (a table of two million entries) takes about a minute on GitHub's
+		// machines.
+		static readonly TimeSpan LutTimeout = TimeSpan.FromMinutes(4);
 
 		public static Action<SimChip> Force(EnginePath path) => root => Apply(root, path);
 
