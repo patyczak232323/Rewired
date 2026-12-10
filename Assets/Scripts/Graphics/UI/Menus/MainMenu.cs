@@ -547,7 +547,7 @@ namespace DLS.Graphics
 
 				// -- Updates --
 				pos += Vector2.down * rowSpacing;
-				UI.DrawText("Check for updates at start", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
+				UI.DrawText("Check for updates", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
 				int updateSetting = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
 				EditedAppSettings.DisableUpdateCheck = updateSetting == 0;
 

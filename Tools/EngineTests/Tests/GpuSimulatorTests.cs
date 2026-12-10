@@ -207,6 +207,33 @@ namespace DLS.Tests
 			Compare(EveryKindOfChip(library), library, 20, 400, 1, RandomInputs(7));
 		}
 
+		[TestCase("Snake", 1)]
+		[TestCase("PIX8", 3)]
+		public void StepsRunTogetherAreTheSameAsOneByOne(string project, int clockSteps)
+		{
+			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
+			(SimChip root, SimPin[] pins) = Build(chip, library);
+			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
+			RewiredEngine.StepsPerClockTransition = clockSteps;
+			for (int i = 0; i < 50; i++) RewiredEngine.RunStep(root, inputs, null);
+			SimulationStateSnapshot start = SimulationStateSnapshot.Capture(root);
+			int startFrame = RewiredEngine.SimulationFrame;
+			for (int i = 0; i < 201; i++) RewiredEngine.RunStep(root, inputs, null);
+			uint[] expected = State(pins);
+			uint[] expectedMemory = Memory(root);
+
+			RewiredEngine.PrepareForSnapshotRestore(root);
+			Assert.IsTrue(start.Restore(root, out _));
+			RewiredEngine.RestoreSimulationFrame(startFrame);
+			GpuSimulator.SelectedDevice = device;
+			Assert.AreEqual(1, RewiredEngine.RunSteps(root, inputs, null, 50), "the first step takes the circuit over");
+			for (int done = 1; done < 201; done += 50) Assert.AreEqual(50, RewiredEngine.RunSteps(root, inputs, null, 50));
+			RewiredEngine.SynchronizePins();
+			Assert.AreEqual(startFrame + 201, RewiredEngine.SimulationFrame);
+			CollectionAssert.AreEqual(expected, State(pins));
+			CollectionAssert.AreEqual(expectedMemory, Memory(root));
+		}
+
 		// State must survive every change of engine, in both directions.
 		[Test]
 		public void SwitchingEnginesWhileRunningChangesNothing()
@@ -340,7 +367,7 @@ namespace DLS.Tests
 			int clock = Array.FindIndex(chip.InputPins, p => p.Name == "CLK");
 			RewiredEngine.StepsPerClockTransition = 1;
 
-			int batch = int.Parse(Environment.GetEnvironmentVariable("BATCH") ?? "50");
+			int batch = int.Parse(Environment.GetEnvironmentVariable("BATCH") ?? "20");
 			string line = project;
 			foreach (string on in new[] { string.Empty, device })
 			{

@@ -18,7 +18,7 @@ namespace DLS.Simulation
 	// Everything but Devices, SelectedDevice and Status is used from the simulation thread only.
 	public static class GpuSimulator
 	{
-		const int PreferredWorkGroupSize = 256;
+		const int PreferredWorkGroupSize = 512;
 
 		// Bindings in simulate_step.comp.
 		const int ValuesBuffer = 4;
