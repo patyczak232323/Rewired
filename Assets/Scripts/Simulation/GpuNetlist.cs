@@ -62,6 +62,7 @@ namespace DLS.Simulation
 
 		readonly List<SimChip> primitives = new();
 		readonly List<SimPin> allPins = new();
+		readonly HashSet<SimPin> withoutDelay = new(); // outputs of NANDs that may go inside a cone
 		readonly Dictionary<SimPin, List<SimPin>> drivers = new();
 		readonly Dictionary<SimPin, int> slots = new();
 		readonly Dictionary<uint, int> constants = new();
@@ -69,7 +70,7 @@ namespace DLS.Simulation
 
 		public GpuNetlist(SimChip root)
 		{
-			Collect(root);
+			Collect(root, false);
 
 			HashSet<SimPin> known = new(allPins);
 			foreach (SimPin source in allPins)
@@ -125,17 +126,19 @@ namespace DLS.Simulation
 		static bool IsSequential(ChipType type) =>
 			type is ChipType.Pulse or ChipType.DisplayRGB or ChipType.DisplayDot or ChipType.DisplayRGB64;
 
-		void Collect(SimChip chip)
+		// compiled: inside a chip that DeterministicSimulator evaluates as one, without delays.
+		void Collect(SimChip chip, bool compiled)
 		{
 			allPins.AddRange(chip.InputPins);
 			allPins.AddRange(chip.OutputPins);
 			if (chip.ChipType != ChipType.Custom)
 			{
 				primitives.Add(chip);
+				if (compiled && chip.ChipType == ChipType.Nand) withoutDelay.Add(chip.OutputPins[0]);
 				return;
 			}
 
-			foreach (SimChip child in chip.SubChips) Collect(child);
+			foreach (SimChip child in chip.SubChips) Collect(child, compiled || child.CompiledExecutor != null);
 		}
 
 		int NewSlot(uint value)
@@ -326,6 +329,10 @@ namespace DLS.Simulation
 		// A NAND whose output only goes to NANDs that end in one other NAND does not need a delta
 		// cycle of its own: all of them become one operation (a cone), in which one thread
 		// evaluates them one after the other. Feedback never ends up inside a cone.
+		//
+		// That takes away the NANDs' delay, which a circuit can depend on (a pulse from a signal
+		// racing its own inverse). So only NANDs inside combinational chips go into cones:
+		// DeterministicSimulator evaluates those without delays too.
 		void MergeNands()
 		{
 			int count = OpCount;
@@ -374,6 +381,13 @@ namespace DLS.Simulation
 						ReadByOther(a);
 						break;
 				}
+			}
+
+			HashSet<int> mayMerge = new();
+			foreach (SimPin pin in withoutDelay) mayMerge.Add(slots[pin]);
+			for (int i = 0; i < count; i++)
+			{
+				if (IsNand(i) && !mayMerge.Contains(Ops[i * OpInts + 1])) fixedOutput[i] = true;
 			}
 
 			foreach (int slot in Operands) ReadByOther(slot);

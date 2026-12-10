@@ -16,6 +16,7 @@ namespace DLS.Tests
 	public class GpuSimulatorTests
 	{
 		string device;
+		static readonly List<(SimChip chip, CompiledChipExecutor executor)> executors = new();
 
 		[SetUp]
 		public void SetUp()
@@ -38,6 +39,14 @@ namespace DLS.Tests
 		{
 			RewiredEngine.Reset();
 			SimChip root = RewiredEngine.BuildChip(chip, library);
+			executors.Clear();
+			void Remember(SimChip c)
+			{
+				if (c.CompiledExecutor != null) executors.Add((c, c.CompiledExecutor));
+				foreach (SimChip child in c.SubChips) Remember(child);
+			}
+
+			Remember(root);
 			EnginePaths.Force(EnginePath.Reference)(root);
 			List<SimPin> pins = new();
 			void Collect(SimChip c)
@@ -86,6 +95,8 @@ namespace DLS.Tests
 			RewiredEngine.PrepareForSnapshotRestore(root);
 			Assert.IsTrue(start.Restore(root, out string failure), failure);
 			RewiredEngine.RestoreSimulationFrame(startFrame);
+			// The GPU joins NANDs only inside chips that have one of these.
+			foreach ((SimChip c, CompiledChipExecutor executor) in executors) c.CompiledExecutor = executor;
 			GpuSimulator.SelectedDevice = device;
 
 			for (int i = 0; i < steps; i++)
@@ -213,6 +224,130 @@ namespace DLS.Tests
 			GpuSimulator.WideWork = wideWork;
 			ChipLibrary library = Builtins;
 			Compare(EveryKindOfChip(library), library, 20, 400, 1, RandomInputs(7));
+		}
+
+		// The order in which the card's threads get to their work must not matter: the same start
+		// gives the same pins after every step, however the work is shared out.
+		[TestCase("Snake")]
+		[TestCase("CPU8")]
+		[TestCase("PIX8")]
+		public void EveryRunIsTheSame(string project)
+		{
+			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
+			(SimChip root, SimPin[] pins) = Build(chip, library);
+			foreach ((SimChip c, CompiledChipExecutor executor) in executors) c.CompiledExecutor = executor;
+			EveryRunIsTheSame(root, pins, chip, 40, 150);
+		}
+
+		[Test]
+		public void EveryRunOfConflictsAndOscillationsIsTheSame()
+		{
+			ChipLibrary library = Builtins;
+			ChipBuilder b = new("Unruly");
+			PinAddress a = b.Input("A");
+			PinAddress c = b.Input("B");
+			for (int i = 0; i < 40; i++)
+			{
+				// Two NANDs that often disagree on one wire, a gate that oscillates while A is
+				// high, and a latch that is let go of on both sides at the same time.
+				int left = b.Nand(a, c);
+				int right = b.Nand(c, c);
+				int reader = b.Chip(ChipTypeHelper.GetName(ChipType.Nand));
+				foreach (int driver in new[] { left, right }) b.Wire(ChipBuilder.NandOutput(driver), In(library, ChipType.Nand, reader, 0));
+				b.Wire(a, In(library, ChipType.Nand, reader, 1));
+				int ring = b.Chip(ChipTypeHelper.GetName(ChipType.Nand));
+				b.Wire(ChipBuilder.NandOutput(reader), In(library, ChipType.Nand, ring, 0));
+				b.Wire(ChipBuilder.NandOutput(ring), In(library, ChipType.Nand, ring, 1));
+				int q = b.Chip(ChipTypeHelper.GetName(ChipType.Nand));
+				int notQ = b.Nand(c, ChipBuilder.NandOutput(q));
+				b.Wire(c, In(library, ChipType.Nand, q, 0));
+				b.Wire(ChipBuilder.NandOutput(notQ), In(library, ChipType.Nand, q, 1));
+			}
+
+			ChipDescription chip = b.Build();
+			(SimChip root, SimPin[] pins) = Build(chip, library);
+			EveryRunIsTheSame(root, pins, chip, 5, 60);
+		}
+
+		void EveryRunIsTheSame(SimChip root, SimPin[] pins, ChipDescription chip, int warmUp, int steps)
+		{
+			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
+			RewiredEngine.StepsPerClockTransition = 1;
+			void Step(int i)
+			{
+				for (int k = 0; k < inputs.Length; k++) inputs[k].Pin.PlayerInputState = (uint)(i >> k) & 1;
+				RewiredEngine.RunStep(root, inputs, null);
+			}
+
+			for (int i = 0; i < warmUp; i++) Step(i);
+			// Not a SimulationStateSnapshot: the engine may change the order of a chip's subchips.
+			uint[] start = State(pins);
+			List<(uint[] memory, uint[] copy)> memories = new();
+			void Remember(SimChip c)
+			{
+				memories.Add((c.InternalState, (uint[])c.InternalState.Clone()));
+				foreach (SimChip child in c.SubChips) Remember(child);
+			}
+
+			Remember(root);
+			int startFrame = RewiredEngine.SimulationFrame;
+			uint[][] first = null;
+			foreach (int wideWork in new[] { int.MaxValue, int.MaxValue, 1, 1, 50, 1000, 4000 })
+			{
+				GpuSimulator.SelectedDevice = string.Empty;
+				RewiredEngine.PrepareForSnapshotRestore(root);
+				for (int k = 0; k < pins.Length; k++) pins[k].State = start[k];
+				foreach ((uint[] memory, uint[] copy) in memories) copy.CopyTo(memory, 0);
+				RewiredEngine.RestoreSimulationFrame(startFrame);
+				GpuSimulator.SelectedDevice = device;
+				GpuSimulator.WideWork = wideWork;
+				uint[][] states = new uint[steps][];
+				for (int i = 0; i < steps; i++)
+				{
+					Step(i);
+					AssertGpuIsRunning(root);
+					RewiredEngine.SynchronizePins();
+					states[i] = State(pins);
+					if (first == null) continue;
+					int wrong = Enumerable.Range(0, pins.Length).Count(k => states[i][k] != first[i][k]);
+					Assert.AreEqual(0, wrong, $"pins differ at step {i} (wideWork {wideWork})");
+				}
+
+				first ??= states;
+			}
+		}
+
+		// A pulse as long as three gate delays, from a signal and its late inverse, sets a latch.
+		// It only exists if every NAND keeps its delay.
+		[Test]
+		public void GateDelaysOutsideChipsAreKept()
+		{
+			ChipLibrary library = Builtins;
+			ChipBuilder b = new("Pulse");
+			PinAddress a = b.Input("A");
+			PinAddress reset = b.Input("R");
+			PinAddress wire = a;
+			for (int i = 0; i < 3; i++) wire = ChipBuilder.NandOutput(b.Nand(wire, wire));
+			int pulse = b.Nand(a, wire);
+			int q = b.Chip(ChipTypeHelper.GetName(ChipType.Nand));
+			int notQ = b.Nand(ChipBuilder.NandOutput(q), reset);
+			b.Wire(ChipBuilder.NandOutput(pulse), In(library, ChipType.Nand, q, 0));
+			b.Wire(ChipBuilder.NandOutput(notQ), In(library, ChipType.Nand, q, 1));
+			b.Wire(ChipBuilder.NandOutput(q), b.Output("Q"));
+
+			TestCircuit t = new(b.Build(), library);
+			GpuSimulator.SelectedDevice = device;
+			t.Set("R", 0);
+			t.Step(3);
+			AssertGpuIsRunning(t.Root);
+			t.Set("R", 1);
+			t.Step(2);
+			RewiredEngine.SynchronizePins();
+			Assert.AreEqual(0, t.Get("Q"));
+			t.Set("A", 1);
+			t.Step(2);
+			RewiredEngine.SynchronizePins();
+			Assert.AreEqual(1, t.Get("Q"));
 		}
 
 		[TestCase("Snake", 1)]
