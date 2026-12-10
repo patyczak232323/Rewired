@@ -665,6 +665,27 @@ namespace DLS.Simulation
 			Ready = false;
 		}
 
+		// Settles gates that keep oscillating, by letting each see the new outputs of the gates
+		// before it in the same sweep: see DeterministicSimulator.SettleOneAtATime.
+		bool SettleOneAtATime()
+		{
+			const int maxSweeps = 64;
+			for (int sweep = 0; sweep < maxSweeps; sweep++)
+			{
+				Array.Copy(current, next, program.ScratchCount);
+				program.RunSweep(current, current);
+
+				bool changed = false;
+				for (int slot = program.InputCount; slot < program.ScratchCount && !changed; slot++)
+				{
+					changed = current[slot] != next[slot];
+				}
+				if (!changed) return true;
+			}
+
+			return false;
+		}
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public bool Evaluate(SimChip chip, out uint[] result, out int sweepCount)
 		{
@@ -727,6 +748,7 @@ namespace DLS.Simulation
 				// Settle works in current alone; next is only used by the full-sweep loop.
 				sweepCount = gates.Settle(current, settleState, maxSweeps, out converged);
 				settled = converged;
+				if (!converged) GateProgram.ClearMarks(settleState);
 				if (converged && lanes != null)
 				{
 					lanes.Pack(current);
@@ -768,6 +790,12 @@ namespace DLS.Simulation
 				uint[] swap = current;
 				current = next;
 				next = swap;
+			}
+
+			if (!converged)
+			{
+				converged = SettleOneAtATime();
+				settled = converged && settleState != null;
 			}
 
 			LastSweepCount = sweepCount;

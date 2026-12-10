@@ -406,6 +406,13 @@ namespace DLS.Simulation
 			}
 		}
 
+		// Forgets the marked operations, after a Settle that did not converge.
+		public static void ClearMarks(SettleState work)
+		{
+			Array.Clear(work.Dirty, 0, work.Dirty.Length);
+			work.DirtyCount = 0;
+		}
+
 		// Marks every operation that reads slot for the next Settle.
 		public void MarkReaders(SettleState work, int slot)
 		{
