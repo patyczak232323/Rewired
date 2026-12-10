@@ -1,20 +1,23 @@
 using System;
+using System.Collections.Generic;
 
 namespace DLS.Simulation
 {
-	// Evaluates every gate at every gate delay (sweep.comp): more work than GpuEventEngine, but
+	// Evaluates every gate at every gate delay, or every short chain of gates inside a
+	// combinational chip (see GpuConeMapper), with sweep.comp: more work than GpuEventEngine, but
 	// work that the whole card shares.
 	internal sealed class GpuSweepEngine : GpuEngine
 	{
 		const int PreferredWorkGroupSize = 256;
+		const int MaxConeNands = 8; // more hardly saves sweeps
 		const int PerWord = 8; // signals; as in sweep.comp
+		const int LocalWords = 3000; // that fit into the memory of one work group; as in sweep.comp
 
 		// Gives up settling after this many gate delays, or what DeterministicSimulator allows.
 		const int MaxDeltas = 8192;
 
 		// Bindings in sweep.comp.
-		const int BitsBuffer = 3;
-		const int ValuesBuffer = 4;
+		const int WordsBuffer = 3;
 		const int MemoryBuffer = 5;
 		const int ChangesBuffer = 7;
 		const int ResultBuffer = 9;
@@ -31,78 +34,119 @@ namespace DLS.Simulation
 		readonly int[] parameters;
 		readonly int[] signalOf; // the program's number for each slot
 		readonly int firstValue;
-		readonly uint[] bits;
-		readonly uint[] values;
+		readonly GpuConeMapper cones;
+		readonly uint[] words;
 		readonly uint[] signalChanges;
 		readonly int[] groupCounts;
 		readonly GpuTuner tuner;
 
 		protected override int MemoryBinding => MemoryBuffer;
 
-		// The netlist must not have cones: the inside of one has no gate delays.
+		// The netlist must not have the cones of GpuEventEngine; this makes its own.
 		public GpuSweepEngine(GpuNetlist netlist, VulkanCompute.Device device, int maxChanges)
 		{
 			Result = new uint[ResultWords + netlist.Buzzers.Count * 2];
 			signalChanges = new uint[maxChanges * 2];
 
-			// ---- Number the signals: NANDs, other gates, the rest ----
+			// ---- Number the signals: NANDs, blocks of cones, other gates, the rest ----
+			cones = new GpuConeMapper(netlist, MaxConeNands);
 			signalOf = new int[netlist.SlotCount];
 			Array.Fill(signalOf, -1);
-			int nandCount = 0;
-			int opCount = 0;
-			for (int i = 0; i < netlist.OpCount; i++)
-			{
-				if (netlist.Ops[i * GpuNetlist.OpInts] == (int)GpuNetlist.Op.Nand) nandCount++;
-				else opCount++;
-			}
-
 			int Align(int n) => (n + PerWord - 1) & ~(PerWord - 1);
-			firstValue = Align(nandCount);
-			int nextNand = 0;
-			int nextOp = firstValue;
-			for (int i = 0; i < netlist.OpCount; i++)
+			int nandCount = cones.PlainNands.Count;
+			for (int i = 0; i < nandCount; i++) signalOf[netlist.Ops[cones.PlainNands[i] * GpuNetlist.OpInts + 1]] = i;
+
+			int next = Align(nandCount);
+			foreach (GpuConeMapper.Block block in cones.Blocks)
 			{
-				bool nand = netlist.Ops[i * GpuNetlist.OpInts] == (int)GpuNetlist.Op.Nand;
-				signalOf[netlist.Ops[i * GpuNetlist.OpInts + 1]] = nand ? nextNand++ : nextOp;
-				if (!nand) nextOp += PerWord;
+				for (int k = 0; k < block.Outputs.Count; k++) signalOf[block.Outputs[k].slot] = next + k;
+				next += PerWord;
 			}
 
-			int next = nextOp;
+			int copyCount = cones.Copies.Count;
+			for (int i = 0; i < copyCount; i++) signalOf[netlist.Ops[cones.Copies[i] * GpuNetlist.OpInts + 1]] = next + i;
+			next = Align(next + copyCount);
+
+			firstValue = next;
+			int opCount = cones.OtherOps.Count;
+			foreach (int op in cones.OtherOps)
+			{
+				signalOf[netlist.Ops[op * GpuNetlist.OpInts + 1]] = next;
+				next += PerWord;
+			}
+
+			HashSet<int> leftOut = new(cones.LeftOutSlots());
 			for (int slot = 0; slot < signalOf.Length; slot++)
 			{
-				if (signalOf[slot] < 0) signalOf[slot] = next++;
+				if (signalOf[slot] >= 0 || leftOut.Contains(slot)) continue;
+				signalOf[slot] = next;
+				next += PerWord;
 			}
 
 			int signalCount = Align(next);
 			int wordCount = signalCount / PerWord;
-			int valueCount = Math.Max(1, signalCount - firstValue);
 
 			// ---- Gates ----
-			bool packed = signalCount <= 1 << 16;
-			uint[] nands = new uint[Math.Max(4, firstValue) * (packed ? 1 : 2)];
-			int[] ops = new int[Math.Max(1, opCount) * GpuNetlist.OpInts];
-			nextNand = nextOp = 0;
-			for (int i = 0; i < netlist.Ops.Count; i += GpuNetlist.OpInts)
+			const int inBlock = 16; // the highest numbers are a block's own NANDs
+			bool packed = signalCount <= (1 << 16) - inBlock;
+			uint[] Pack(int length, Func<int, (uint a, uint b)> nand)
 			{
+				length = Math.Max(4, (length + 3) & ~3);
+				uint[] pairs = new uint[length * (packed ? 1 : 2)];
+				for (int i = 0; i < length; i++)
+				{
+					(uint a, uint b) = nand(i);
+					if (packed) pairs[i] = (a & 0xFFFF) | (b << 16);
+					else
+					{
+						pairs[i * 2] = a;
+						pairs[i * 2 + 1] = b;
+					}
+				}
+
+				return pairs;
+			}
+
+			uint Signal(int reference) => reference >= 0 ? (uint)(signalOf[GpuNetlist.SlotOf(reference)] + GpuNetlist.BitOf(reference)) : uint.MaxValue - inBlock + 1 + (uint)~reference;
+
+			uint[] nands = Pack(Align(nandCount), i =>
+			{
+				if (i >= nandCount) return (0, 0);
+				return (Signal(cones.Operand(cones.PlainNands[i], 0)), Signal(cones.Operand(cones.PlainNands[i], 1)));
+			});
+
+			uint[] blockNands = Pack(cones.Blocks.Count * GpuConeMapper.BlockNands, i =>
+			{
+				if (i >= cones.Blocks.Count * GpuConeMapper.BlockNands) return (0, 0);
+				GpuConeMapper.Block block = cones.Blocks[i / GpuConeMapper.BlockNands];
+				int k = i % GpuConeMapper.BlockNands;
+				return k < block.Nands.Count ? (Signal(block.Nands[k].a), Signal(block.Nands[k].b)) : (0, 0);
+			});
+
+			// Splits: the bits they pass on.
+			uint[] copies = new uint[Math.Max(4, Align(copyCount))];
+			for (int i = 0; i < copyCount; i++)
+			{
+				int at = cones.Copies[i] * GpuNetlist.OpInts;
+				copies[i] = (uint)(signalOf[netlist.Ops[at + 2]] + (netlist.Ops[at] >> 8));
+			}
+
+			// Which of its NANDs each output of a block is, four bits each.
+			uint[] blockOutputs = new uint[Math.Max(1, cones.Blocks.Count)];
+			for (int i = 0; i < cones.Blocks.Count; i++)
+			{
+				for (int k = 0; k < cones.Blocks[i].Outputs.Count; k++) blockOutputs[i] |= (uint)cones.Blocks[i].Outputs[k].nand << (k * 4);
+			}
+
+			int[] ops = new int[Math.Max(1, opCount) * GpuNetlist.OpInts];
+			int nextOp = 0;
+			foreach (int index in cones.OtherOps)
+			{
+				int i = index * GpuNetlist.OpInts;
 				int op = netlist.Ops[i];
 				int a = netlist.Ops[i + 2];
 				int b = netlist.Ops[i + 3];
 				GpuNetlist.Op type = (GpuNetlist.Op)(op & 255);
-				if (type == GpuNetlist.Op.Nand)
-				{
-					uint first = (uint)signalOf[a];
-					uint second = (uint)signalOf[b];
-					if (packed) nands[nextNand] = first | (second << 16);
-					else
-					{
-						nands[nextNand * 2] = first;
-						nands[nextNand * 2 + 1] = second;
-					}
-
-					nextNand++;
-					continue;
-				}
-
 				bool listA = type is GpuNetlist.Op.MergeBits or GpuNetlist.Op.Join or GpuNetlist.Op.Pixel64;
 				bool signalB = type is GpuNetlist.Op.TriState or GpuNetlist.Op.Merge4To8;
 				ops[nextOp++] = op;
@@ -121,30 +165,30 @@ namespace DLS.Simulation
 			int[] slotLists = Array.ConvertAll(SlotLists(netlist, out int clockCount), slot => signalOf[slot]);
 
 			// ---- State, twice ----
-			bits = new uint[wordCount * 2];
-			values = new uint[valueCount * 2];
+			words = new uint[wordCount * 2];
 			for (int slot = 0; slot < signalOf.Length; slot++)
 			{
 				int signal = signalOf[slot];
+				if (signal < 0) continue;
 				uint value = netlist.InitialValues[slot];
 				for (int side = 0; side < 2; side++)
 				{
-					bits[side * wordCount + signal / PerWord] |= (value & 1) << (signal % PerWord);
-					if (signal >= firstValue) values[side * valueCount + signal - firstValue] = value;
+					words[side * wordCount + signal / PerWord] |= signal >= firstValue ? value : (value & 1) << (signal % PerWord);
 				}
 			}
 
 			parameters = new[]
 			{
-				nandCount,
+				Align(nandCount) / PerWord,
 				opCount,
-				valueCount,
+				Align(copyCount) / PerWord,
 				wordCount,
 				netlist.SequentialChips.Count,
 				netlist.Buzzers.Count,
 				clockCount,
 				Math.Min(MaxDeltas, Math.Max(256, netlist.OpCount + 64)),
-				0, 0, 0, 0, 0 // set at every run
+				0, 0, 0, 0, 0, // set at every run
+				cones.Blocks.Count
 			};
 
 			// In the order of sweep.comp.
@@ -153,25 +197,30 @@ namespace DLS.Simulation
 				nands,
 				ops,
 				NotEmpty(operands),
-				bits,
-				values,
+				words,
+				copies,
 				NotEmpty(netlist.Memory.ToArray()),
 				NotEmpty(sequential),
 				new uint[maxChanges * 2],
 				NotEmpty(slotLists),
 				Result,
 				parameters,
-				new int[StateWords]
+				new int[StateWords],
+				blockNands,
+				blockOutputs
 			};
 			int workGroupSize = Math.Min(PreferredWorkGroupSize, device.MaxWorkGroupSize);
 
 			// More invocations than words of gates would have nothing to do.
 			int useful = (firstValue / PerWord + opCount) / workGroupSize + 1;
 			groupCounts = FixedGroups > 0 ? new[] { FixedGroups } : Array.FindAll(GroupCounts, n => n <= useful);
-			tuner = new GpuTuner(groupCounts.Length);
 			int constant = packed ? 8 : 0;
-			VulkanCompute.Pass[][] runs = Array.ConvertAll(groupCounts, n => new[] { new VulkanCompute.Pass(constant), new VulkanCompute.Pass(constant + 1, groups: n) });
-			Session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuSweepKernel.SpirV), workGroupSize, runs, buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
+			List<VulkanCompute.Pass[]> runs = new();
+			VulkanCompute.Pass initialise = new(constant);
+			foreach (int n in groupCounts) runs.Add(new[] { initialise, new VulkanCompute.Pass(constant + 1, groups: n) });
+			if (wordCount <= LocalWords && FixedGroups <= 0 && device.SharedMemory >= LocalWords * 8 + 1024) runs.Add(new[] { initialise, new VulkanCompute.Pass(constant + 17) });
+			tuner = new GpuTuner(runs.Count);
+			Session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuSweepKernel.SpirV), workGroupSize, runs.ToArray(), buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
 		}
 
 		public override void Run(uint[] changes, int changeCount, bool evaluateAll, int firstFrame, int steps, int clockSteps)
@@ -204,13 +253,16 @@ namespace DLS.Simulation
 
 		public override void ReadValues(uint[] result)
 		{
-			Session.Read(BitsBuffer, bits, bits.Length / 2);
-			Session.Read(ValuesBuffer, values, values.Length / 2);
+			Session.Read(WordsBuffer, words, words.Length / 2);
 			for (int slot = 0; slot < result.Length; slot++)
 			{
 				int signal = signalOf[slot];
-				result[slot] = signal >= firstValue ? values[signal - firstValue] : (bits[signal / PerWord] >> (signal % PerWord)) & 1;
+				if (signal < 0) continue;
+				uint word = words[signal / PerWord];
+				result[slot] = signal >= firstValue ? word : (word >> (signal % PerWord)) & 1;
 			}
+
+			cones.EvaluateLeftOut(result);
 		}
 	}
 }

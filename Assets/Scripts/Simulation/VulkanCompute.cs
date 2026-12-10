@@ -23,6 +23,7 @@ namespace DLS.Simulation
 			internal IntPtr Handle;
 			internal uint Type;
 			public int MaxWorkGroupSize;
+			public int SharedMemory; // bytes per work group
 		}
 
 		static readonly object sync = new();
@@ -274,6 +275,7 @@ namespace DLS.Simulation
 					Handle = handle,
 					Name = name,
 					Type = type,
+					SharedMemory = (int)Math.Min(1 << 24, BitConverter.ToUInt32(properties, limits + 216)),
 					// maxComputeWorkGroupInvocations and maxComputeWorkGroupSize[0]
 					MaxWorkGroupSize = (int)Math.Min(1 << 16, Math.Min(BitConverter.ToUInt32(properties, limits + 232), BitConverter.ToUInt32(properties, limits + 236)))
 				});

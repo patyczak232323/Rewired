@@ -69,6 +69,13 @@ namespace DLS.Game
 					string start = Serializer.DeserializeProjectDescription(projects[i]).StartupChipName;
 					ChipDescription[] descriptions = chips[i].Select(Serializer.DeserializeChipDescription).ToArray();
 					ChipDescription root = descriptions.Single(c => ChipDescription.NameMatch(c.Name, start));
+
+					// CPU8's program ends in a jump to itself after some 40 steps; make it start over.
+					foreach (SubChipDescription rom in descriptions.SelectMany(c => c.SubChips))
+					{
+						if (rom.InternalData?.Length > 11 && rom.InternalData[11] == 0xD80B) rom.InternalData[11] = 0xD800;
+					}
+
 					ChipLibrary library = new(descriptions, Array.Empty<ChipDescription>(), BuiltinChipCreator.CreateAllBuiltinChipDescriptions());
 
 					report = lines + $"{names[i]}...";

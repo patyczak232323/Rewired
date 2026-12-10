@@ -134,6 +134,13 @@ namespace DLS.Tests
 			string startChip = Serializer.DeserializeProjectDescription(File.ReadAllText(Path.Combine(folder, "ProjectDescription.json"))).StartupChipName;
 			ChipDescription[] chips = Directory.GetFiles(Path.Combine(folder, "Chips"), "*.json").OrderBy(f => f)
 				.Select(f => Serializer.DeserializeChipDescription(File.ReadAllText(f))).ToArray();
+
+			// CPU8's program ends in a jump to itself after some 40 steps; make it start over.
+			foreach (SubChipDescription rom in chips.SelectMany(c => c.SubChips))
+			{
+				if (rom.InternalData?.Length > 11 && rom.InternalData[11] == 0xD80B) rom.InternalData[11] = 0xD800;
+			}
+
 			return (chips.Single(c => c.Name == startChip), TestLibrary.Create(chips));
 		}
 
@@ -560,7 +567,7 @@ namespace DLS.Tests
 				Run(500);
 				System.Diagnostics.Stopwatch timer = System.Diagnostics.Stopwatch.StartNew();
 				Run(4000);
-				line += $" | {GpuSimulator.Status}: {4000 / timer.Elapsed.TotalSeconds:F0} steps/s";
+				line += $" | {GpuSimulator.Status}: {4000 / timer.Elapsed.TotalSeconds:F0} steps/s, {RewiredEngine.Diagnostics.DeltaCycles} deltas";
 			}
 
 			TestContext.Progress.WriteLine(line);

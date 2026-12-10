@@ -97,7 +97,7 @@ namespace DLS.Simulation
 		public override void ReadValues(uint[] values)
 		{
 			Session.Read(ValuesBuffer, values, values.Length);
-			netlist.EvaluateInnerNands(values);
+			GpuNetlist.EvaluateInnerNands(netlist.InnerNands, values);
 		}
 
 		// Runs of one to 64 cycles on the whole card (see simulate_step.comp).

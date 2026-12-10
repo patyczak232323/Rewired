@@ -62,7 +62,12 @@ namespace DLS.Simulation
 
 		readonly List<SimChip> primitives = new();
 		readonly List<SimPin> allPins = new();
-		readonly HashSet<SimPin> withoutDelay = new(); // outputs of NANDs that may go inside a cone
+		readonly List<(SimPin output, int cluster)> withoutDelay = new();
+		int clusters;
+
+		// The slots driven by gates inside the chips that DeterministicSimulator evaluates as one,
+		// without delays, and for each the number of that chip.
+		public readonly Dictionary<int, int> ClusterOf = new();
 		readonly Dictionary<SimPin, List<SimPin>> drivers = new();
 		readonly Dictionary<SimPin, int> slots = new();
 		readonly Dictionary<uint, int> constants = new();
@@ -71,7 +76,7 @@ namespace DLS.Simulation
 		// mergeNands: join chains of NANDs into cones (see MergeNands).
 		public GpuNetlist(SimChip root, bool mergeNands)
 		{
-			Collect(root, false);
+			Collect(root, -1);
 
 			HashSet<SimPin> known = new(allPins);
 			foreach (SimPin source in allPins)
@@ -117,6 +122,7 @@ namespace DLS.Simulation
 			// Pins nothing above asked for (e.g. an unused chip's inputs, root outputs).
 			foreach (SimPin pin in allPins) Resolve(pin);
 
+			foreach ((SimPin pin, int cluster) in withoutDelay) ClusterOf.Add(slots[pin], cluster);
 			if (mergeNands) MergeNands();
 			BuildFanout();
 			BuildPinIndex();
@@ -127,19 +133,24 @@ namespace DLS.Simulation
 		static bool IsSequential(ChipType type) =>
 			type is ChipType.Pulse or ChipType.DisplayRGB or ChipType.DisplayDot or ChipType.DisplayRGB64;
 
-		// compiled: inside a chip that DeterministicSimulator evaluates as one, without delays.
-		void Collect(SimChip chip, bool compiled)
+		// cluster: the number of the chip it is inside that DeterministicSimulator evaluates as
+		// one, or -1.
+		void Collect(SimChip chip, int cluster)
 		{
 			allPins.AddRange(chip.InputPins);
 			allPins.AddRange(chip.OutputPins);
 			if (chip.ChipType != ChipType.Custom)
 			{
 				primitives.Add(chip);
-				if (compiled && chip.ChipType == ChipType.Nand) withoutDelay.Add(chip.OutputPins[0]);
+				if (cluster >= 0)
+				{
+					foreach (SimPin output in chip.OutputPins) withoutDelay.Add((output, cluster));
+				}
+
 				return;
 			}
 
-			foreach (SimChip child in chip.SubChips) Collect(child, compiled || child.CompiledExecutor != null);
+			foreach (SimChip child in chip.SubChips) Collect(child, cluster >= 0 || child.CompiledExecutor == null ? cluster : clusters++);
 		}
 
 		int NewSlot(uint value)
@@ -384,11 +395,9 @@ namespace DLS.Simulation
 				}
 			}
 
-			HashSet<int> mayMerge = new();
-			foreach (SimPin pin in withoutDelay) mayMerge.Add(slots[pin]);
 			for (int i = 0; i < count; i++)
 			{
-				if (IsNand(i) && !mayMerge.Contains(Ops[i * OpInts + 1])) fixedOutput[i] = true;
+				if (IsNand(i) && !ClusterOf.ContainsKey(Ops[i * OpInts + 1])) fixedOutput[i] = true;
 			}
 
 			foreach (int slot in Operands) ReadByOther(slot);
@@ -515,9 +524,15 @@ namespace DLS.Simulation
 		}
 
 		// Works out the outputs of the NANDs inside cones from the other signals.
-		public void EvaluateInnerNands(uint[] values)
+		// One bit of a slot, as one number; bit 0 is the slot itself.
+		public static int Reference(int slot, int bit) => slot | (bit << 27);
+		public static int SlotOf(int reference) => reference & ((1 << 27) - 1);
+		public static int BitOf(int reference) => reference >> 27;
+
+		public static void EvaluateInnerNands(IReadOnlyList<int> nands, uint[] values)
 		{
-			for (int i = 0; i < InnerNands.Count; i += 3) values[InnerNands[i]] = ~(values[InnerNands[i + 1]] & values[InnerNands[i + 2]]) & 1;
+			uint Get(int reference) => values[SlotOf(reference)] >> BitOf(reference);
+			for (int i = 0; i < nands.Count; i += 3) values[nands[i]] = ~(Get(nands[i + 1]) & Get(nands[i + 2])) & 1;
 		}
 
 		void BuildFanout()
