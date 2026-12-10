@@ -170,6 +170,27 @@ uint evaluate(ivec4 op)
 			return joinDrivers(op.z, op.w, (frame * 2654435761u + uint(op.y) * 40503u) | 1u);
 		case 8:
 			return (mem[op.w + int(values[op.z] & 255u)] >> (arg & 31)) & uint(arg >> 5);
+		// Several NANDs one after the other; bit k of outputs is the kth one's. Written out so
+		// that the card can read all the signals at the same time. The list is in ops.
+		case 10:
+		{
+			ivec4 p0 = ops[op.z + 0];
+			ivec4 p1 = ops[op.z + 1];
+			uint v0x = values[max(p0.x, 0)];
+			uint v0y = values[max(p0.y, 0)];
+			uint v0z = values[max(p0.z, 0)];
+			uint v0w = values[max(p0.w, 0)];
+			uint v1x = values[max(p1.x, 0)];
+			uint v1y = values[max(p1.y, 0)];
+			uint v1z = values[max(p1.z, 0)];
+			uint v1w = values[max(p1.w, 0)];
+			uint outputs = 0u;
+			outputs |= (~((p0.x >= 0 ? v0x : outputs >> ~p0.x) & (p0.y >= 0 ? v0y : outputs >> ~p0.y)) & 1u) << 0;
+			outputs |= (~((p0.z >= 0 ? v0z : outputs >> ~p0.z) & (p0.w >= 0 ? v0w : outputs >> ~p0.w)) & 1u) << 1;
+			outputs |= (~((p1.x >= 0 ? v1x : outputs >> ~p1.x) & (p1.y >= 0 ? v1y : outputs >> ~p1.y)) & 1u) << 2;
+			outputs |= (~((p1.z >= 0 ? v1z : outputs >> ~p1.z) & (p1.w >= 0 ? v1w : outputs >> ~p1.w)) & 1u) << 3;
+			return (outputs >> (op.w - 1)) & 1u;
+		}
 		default:
 		{
 			uint x = values[operands[op.z]] & 63u;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DLS.Description;
 using DLS.Game;
 
@@ -212,7 +213,7 @@ namespace DLS.Simulation
 				netlist.Fanout,
 				NotEmpty(netlist.Operands.ToArray()),
 				netlist.FanoutStart,
-				netlist.Ops.ToArray(),
+				netlist.Ops.Concat(netlist.ConeOperands).ToArray(),
 				values,
 				new uint[netlist.SlotCount],
 				new int[netlist.SlotCount * 2],
@@ -489,6 +490,7 @@ namespace DLS.Simulation
 			if (session == null || pinsAreCurrent) return;
 
 			session.Read(ValuesBuffer, newValues, newValues.Length);
+			netlist.EvaluateInnerNands(newValues);
 			int[] pinStart = netlist.PinStart;
 			SimPin[] pins = netlist.Pins;
 			for (int slot = 0; slot < newValues.Length; slot++)

@@ -23,10 +23,16 @@ namespace DLS.Simulation
 			Copy = 6,
 			Join = 7, // several drivers on one wire: B operands from list A
 			Memory = 8, // memory at B, 8-bit address A, shifted by Arg & 31, masked with Arg >> 5
-			Pixel64 = 9 // memory at B, x and y from list A, shifted by Arg
+			Pixel64 = 9, // memory at B, x and y from list A, shifted by Arg
+			// B NANDs (at most MaxConeNands), two operands each from A in the operations' array,
+			// after the last operation: slots, or ~k for the kth NAND.
+			Cone = 10
 		}
 
 		public const int OpInts = 4; // op | arg << 8, destination, a, b
+		// The cones' NANDs (see Op.Cone), behind Ops in the same array for the graphics card.
+		public readonly List<int> ConeOperands = new();
+
 		public const int SequentialInts = 6; // kind, memory, pin list, output slot, display ops start, count
 
 		public readonly List<int> Ops = new();
@@ -109,6 +115,7 @@ namespace DLS.Simulation
 			// Pins nothing above asked for (e.g. an unused chip's inputs, root outputs).
 			foreach (SimPin pin in allPins) Resolve(pin);
 
+			MergeNands();
 			BuildFanout();
 			BuildPinIndex();
 			drivers.Clear();
@@ -310,6 +317,194 @@ namespace DLS.Simulation
 			Sequential.Add(displayOps);
 		}
 
+		// The NANDs inside cones, in an order in which each only reads what is known by then:
+		// slot, operand, operand. The graphics card never writes these slots.
+		public readonly List<int> InnerNands = new();
+
+		const int MaxConeNands = 4; // as many as the kernel reads
+
+		// A NAND whose output only goes to NANDs that end in one other NAND does not need a delta
+		// cycle of its own: all of them become one operation (a cone), in which one thread
+		// evaluates them one after the other. Feedback never ends up inside a cone.
+		void MergeNands()
+		{
+			int count = OpCount;
+			int[] opOfSlot = new int[SlotCount];
+			Array.Fill(opOfSlot, -1);
+			List<int>[] readersOf = new List<int>[count];
+			bool[] fixedOutput = new bool[count]; // read by something other than a NAND
+
+			bool IsNand(int op) => Ops[op * OpInts] == (int)Op.Nand;
+			for (int i = 0; i < count; i++)
+			{
+				if (!IsNand(i)) continue;
+				opOfSlot[Ops[i * OpInts + 1]] = i;
+				readersOf[i] = new List<int>();
+			}
+
+			void ReadByOther(int slot)
+			{
+				if (opOfSlot[slot] >= 0) fixedOutput[opOfSlot[slot]] = true;
+			}
+
+			for (int i = 0; i < count; i++)
+			{
+				int a = Ops[i * OpInts + 2];
+				int b = Ops[i * OpInts + 3];
+				if (IsNand(i))
+				{
+					if (opOfSlot[a] >= 0) readersOf[opOfSlot[a]].Add(i);
+					if (b != a && opOfSlot[b] >= 0) readersOf[opOfSlot[b]].Add(i);
+					continue;
+				}
+
+				switch ((Op)(Ops[i * OpInts] & 255))
+				{
+					case Op.TriState:
+					case Op.Merge4To8:
+						ReadByOther(a);
+						ReadByOther(b);
+						break;
+					case Op.MergeBits:
+					case Op.Join:
+						break; // all operands are handled below
+					case Op.Pixel64:
+						break;
+					default:
+						ReadByOther(a);
+						break;
+				}
+			}
+
+			foreach (int slot in Operands) ReadByOther(slot);
+			foreach ((SimChip _, int frequency, int volume) in Buzzers)
+			{
+				ReadByOther(frequency);
+				ReadByOther(volume);
+			}
+
+			// Readers before what they read, as far as feedback allows.
+			List<int> order = new(count);
+			byte[] visited = new byte[count];
+			Stack<(int op, int next)> stack = new();
+			for (int i = 0; i < count; i++)
+			{
+				if (!IsNand(i) || visited[i] != 0) continue;
+				visited[i] = 1;
+				stack.Push((i, 0));
+				while (stack.Count > 0)
+				{
+					(int op, int next) = stack.Pop();
+					if (next == readersOf[op].Count)
+					{
+						order.Add(op);
+						continue;
+					}
+
+					stack.Push((op, next + 1));
+					int reader = readersOf[op][next];
+					if (visited[reader] != 0) continue;
+					visited[reader] = 1;
+					stack.Push((reader, 0));
+				}
+			}
+
+			bool[] inner = new bool[count];
+			List<int>[] cones = new List<int>[count]; // of a cone's last NAND: the others, last first
+			bool[] done = new bool[count];
+			int[] coneOf = new int[count];
+			Array.Fill(coneOf, -1);
+			foreach (int root in order)
+			{
+				done[root] = true;
+				if (inner[root]) continue;
+				coneOf[root] = root;
+				List<int> cone = new() { root };
+				for (int k = 0; k < cone.Count; k++)
+				{
+					for (int operand = 2; operand < 4; operand++)
+					{
+						int candidate = opOfSlot[Ops[cone[k] * OpInts + operand]];
+						if (candidate < 0 || done[candidate] || inner[candidate] || fixedOutput[candidate] || cone.Count == MaxConeNands) continue;
+						bool fits = true;
+						foreach (int reader in readersOf[candidate]) fits &= coneOf[reader] == root;
+						for (int input = 2; input < 4 && fits; input++)
+						{
+							int source = opOfSlot[Ops[candidate * OpInts + input]];
+							fits = source < 0 || coneOf[source] != root;
+						}
+
+						if (!fits) continue;
+						inner[candidate] = true;
+						coneOf[candidate] = root;
+						cone.Add(candidate);
+
+						// Earlier members may have been waiting for this reader.
+						k = -1;
+						break;
+					}
+				}
+
+				if (cone.Count > 1) cones[root] = cone;
+			}
+
+			// ---- Rewrite the operations ----
+			List<int> merged = new(Ops.Count);
+			int[] newIndex = new int[count];
+			for (int i = 0; i < count; i++)
+			{
+				newIndex[i] = merged.Count / OpInts;
+				if (inner[i]) continue;
+				if (cones[i] == null)
+				{
+					for (int k = 0; k < OpInts; k++) merged.Add(Ops[i * OpInts + k]);
+					continue;
+				}
+
+				// A member was added after all its readers, so backwards is an order to evaluate in.
+				List<int> cone = cones[i];
+				cone.Reverse();
+				Dictionary<int, int> position = new();
+				merged.Add((int)Op.Cone);
+				merged.Add(Ops[i * OpInts + 1]);
+				merged.Add(ConeOperands.Count / OpInts);
+				merged.Add(cone.Count);
+				foreach (int member in cone)
+				{
+					if (member != i) InnerNands.Add(Ops[member * OpInts + 1]);
+					for (int operand = 2; operand < 4; operand++)
+					{
+						int slot = Ops[member * OpInts + operand];
+						ConeOperands.Add(position.TryGetValue(slot, out int k) ? ~k : slot);
+						if (member != i) InnerNands.Add(slot);
+					}
+
+					position[Ops[member * OpInts + 1]] = position.Count;
+				}
+
+				// The kernel always reads MaxConeNands; the rest do nothing.
+				while (ConeOperands.Count % (MaxConeNands * 2) != 0) ConeOperands.Add(0);
+			}
+
+			Ops.Clear();
+			Ops.AddRange(merged);
+			for (int i = 0; i < Ops.Count; i += OpInts)
+			{
+				if (Ops[i] == (int)Op.Cone) Ops[i + 2] += OpCount;
+			}
+
+			for (int i = 4; i < Sequential.Count; i += SequentialInts)
+			{
+				if (Sequential[i] >= 0) Sequential[i] = newIndex[Sequential[i]];
+			}
+		}
+
+		// Works out the outputs of the NANDs inside cones from the other signals.
+		public void EvaluateInnerNands(uint[] values)
+		{
+			for (int i = 0; i < InnerNands.Count; i += 3) values[InnerNands[i]] = ~(values[InnerNands[i + 1]] & values[InnerNands[i + 2]]) & 1;
+		}
+
 		void BuildFanout()
 		{
 			List<(int slot, int op)> reads = new();
@@ -329,6 +524,15 @@ namespace DLS.Simulation
 					case Op.MergeBits:
 					case Op.Join:
 						for (int k = 0; k < b; k++) reads.Add((Operands[a + k], i));
+						break;
+					case Op.Cone:
+						HashSet<int> read = new();
+						for (int k = 0; k < b * 2; k++)
+						{
+							int slot = ConeOperands[(a - OpCount) * OpInts + k];
+							if (slot >= 0 && read.Add(slot)) reads.Add((slot, i));
+						}
+
 						break;
 					case Op.Pixel64:
 						reads.Add((Operands[a], i));
