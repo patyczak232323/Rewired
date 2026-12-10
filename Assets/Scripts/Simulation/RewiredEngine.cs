@@ -94,11 +94,24 @@ namespace DLS.Simulation
 		// much faster than one by one; they all see the same inputs and keys. Otherwise one step.
 		public static int RunSteps(SimChip root, DevPinInstance[] inputPins, SimAudio audioState, int maxSteps)
 		{
+			bool measure = GpuSimulator.Mode == GpuMode.Auto && GpuSimulator.SelectedDevice.Length > 0 && !EngineChooser.Decided;
+			long start = measure ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
 			bool together = maxSteps > 1 && GpuSimulator.IsRunning(root) && !GpuSimulator.PinsAreWatched;
 			int steps = together ? maxSteps : 1;
-			if (GpuSimulator.IsRunning(root) && GpuSimulator.TryRunSteps(root, inputPins, audioState, steps)) return steps;
-			RunStep(root, inputPins, audioState);
-			return 1;
+			if (!GpuSimulator.IsRunning(root) || !GpuSimulator.TryRunSteps(root, inputPins, audioState, steps))
+			{
+				RunStep(root, inputPins, audioState);
+				steps = 1;
+			}
+
+			if (measure)
+			{
+				double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+				EngineChooser.Measured(GpuSimulator.IsRunning(root), steps, ms);
+			}
+
+			return steps;
 		}
 
 		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
@@ -190,6 +203,7 @@ namespace DLS.Simulation
 		{
 			GpuSimulator.Release();
 			GpuSimulator.ForgetFailure();
+			EngineChooser.Reset();
 			Simulator.Reset();
 			DeterministicSimulator.Reset();
 		}

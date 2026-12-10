@@ -32,7 +32,7 @@ namespace DLS.Tests
 		{
 			GpuSimulator.SelectedDevice = string.Empty;
 			GpuEventEngine.FixedWideWork = 0;
-			GpuSimulator.EveryGate = false;
+			GpuSimulator.Mode = GpuMode.Changes;
 			RewiredEngine.Reset();
 		}
 
@@ -42,7 +42,7 @@ namespace DLS.Tests
 
 		static void Choose(int mode)
 		{
-			GpuSimulator.EveryGate = mode == EveryGate;
+			GpuSimulator.Mode = mode == EveryGate ? GpuMode.EveryGate : GpuMode.Changes;
 			GpuEventEngine.FixedWideWork = Math.Max(mode, 0);
 		}
 
@@ -520,6 +520,49 @@ namespace DLS.Tests
 			Assert.IsTrue(RewiredEngine.Diagnostics.SettleConverged);
 			RewiredEngine.SynchronizePins();
 			Assert.AreEqual(1, c.Get("Y"));
+		}
+
+		// Whatever it decides, the circuit has to go on as if nothing happened.
+		[TestCase("Snake")]
+		[TestCase("PIX8")]
+		public void AutomaticChoiceChangesNothing(string project)
+		{
+			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
+			(SimChip root, SimPin[] pins) = Build(chip, library);
+			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
+			RewiredEngine.StepsPerClockTransition = 1;
+			for (int i = 0; i < 50; i++) RewiredEngine.RunStep(root, inputs, null);
+			uint[] start = State(pins);
+			SimulationStateSnapshot snapshot = SimulationStateSnapshot.Capture(root);
+			int startFrame = RewiredEngine.SimulationFrame;
+
+			GpuSimulator.Mode = GpuMode.Auto;
+			GpuSimulator.SelectedDevice = device;
+			int steps = 0;
+			System.Diagnostics.Stopwatch timer = System.Diagnostics.Stopwatch.StartNew();
+			bool usedGpu = false;
+			while (!EngineChooser.Decided && timer.Elapsed.TotalSeconds < 60)
+			{
+				steps += RewiredEngine.RunSteps(root, inputs, null, 20);
+				usedGpu |= GpuSimulator.IsRunning(root);
+			}
+
+			Assert.IsTrue(EngineChooser.Decided);
+			Assert.IsTrue(usedGpu, "the graphics card should have been tried; " + GpuSimulator.Status);
+			for (int i = 0; i < 100; i++) steps += RewiredEngine.RunSteps(root, inputs, null, 20);
+			RewiredEngine.SynchronizePins();
+			uint[] actual = State(pins);
+
+			GpuSimulator.SelectedDevice = string.Empty;
+			RewiredEngine.PrepareForSnapshotRestore(root);
+			Assert.IsTrue(snapshot.Restore(root, out string failure), failure);
+			CollectionAssert.AreEqual(start, State(pins));
+			RewiredEngine.RestoreSimulationFrame(startFrame);
+			GpuSimulator.Mode = GpuMode.EveryGate; // not the processor: without its short cuts it would take long
+			GpuSimulator.SelectedDevice = device;
+			for (int i = 0; i < steps;) i += RewiredEngine.RunSteps(root, inputs, null, Math.Min(20, steps - i));
+			RewiredEngine.SynchronizePins();
+			CollectionAssert.AreEqual(State(pins), actual);
 		}
 
 		[Test]

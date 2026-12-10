@@ -100,7 +100,7 @@ namespace DLS.Game
 			{
 				RewiredEngine.Reset();
 				GpuSimulator.SelectedDevice = Main.ActiveAppSettings.GpuSimulationDevice;
-				GpuSimulator.EveryGate = Main.ActiveAppSettings.GpuSimulationEveryGate;
+				GpuSimulator.Mode = (GpuMode)Main.ActiveAppSettings.GpuSimulationMode;
 			}
 		}
 
@@ -111,7 +111,7 @@ namespace DLS.Game
 			DevPinInstance[] inputs = description.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
 			DevPinInstance clock = inputs.FirstOrDefault(p => p.Name == "CLK");
 			GpuSimulator.SelectedDevice = device;
-			GpuSimulator.EveryGate = everyGate;
+			GpuSimulator.Mode = everyGate ? GpuMode.EveryGate : GpuMode.Changes;
 			RewiredEngine.StepsPerClockTransition = 1;
 
 			int step = 0;

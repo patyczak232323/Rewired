@@ -85,7 +85,7 @@ namespace DLS.Game
 		{
 			ActiveAppSettings = AppSettings.Normalize(settings);
 			Simulation.GpuSimulator.SelectedDevice = ActiveAppSettings.GpuSimulationDevice;
-			Simulation.GpuSimulator.EveryGate = ActiveAppSettings.GpuSimulationEveryGate;
+			Simulation.GpuSimulator.Mode = (Simulation.GpuMode)ActiveAppSettings.GpuSimulationMode;
 			Saver.SaveAppSettings(ActiveAppSettings);
 		}
 
@@ -113,7 +113,7 @@ namespace DLS.Game
 			// Save new settings
 			ActiveAppSettings = newSettings;
 			Simulation.GpuSimulator.SelectedDevice = newSettings.GpuSimulationDevice;
-			Simulation.GpuSimulator.EveryGate = newSettings.GpuSimulationEveryGate;
+			Simulation.GpuSimulator.Mode = (Simulation.GpuMode)newSettings.GpuSimulationMode;
 			Saver.SaveAppSettings(newSettings);
 			// Apply settings to app. Window size and mode are desktop settings: on a phone
 			// SetResolution fixes the drawing surface to the size the screen had at start-up, so

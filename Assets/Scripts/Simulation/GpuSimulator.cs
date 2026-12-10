@@ -5,6 +5,14 @@ using DLS.Game;
 
 namespace DLS.Simulation
 {
+	// How the graphics card simulates.
+	public enum GpuMode
+	{
+		Changes, // GpuEventEngine: evaluates the gates whose inputs changed
+		EveryGate, // GpuSweepEngine: evaluates all of them
+		Auto // EveryGate, or not at all, whichever is faster for the circuit
+	}
+
 	// Experimental: runs the simulation on a graphics card (Settings > Simulation), through
 	// Vulkan so that NVIDIA, AMD and Intel cards all work.
 	//
@@ -20,7 +28,7 @@ namespace DLS.Simulation
 	{
 		static volatile string selectedDevice = string.Empty;
 		static volatile string status = string.Empty;
-		static volatile bool everyGate;
+		static volatile GpuMode mode;
 
 		static SimChip root;
 		static GpuNetlist netlist;
@@ -70,12 +78,10 @@ namespace DLS.Simulation
 			set => selectedDevice = value ?? string.Empty;
 		}
 
-		// How the graphics card simulates: every gate at every gate delay, or only those whose
-		// inputs changed.
-		public static bool EveryGate
+		public static GpuMode Mode
 		{
-			get => everyGate;
-			set => everyGate = value;
+			get => mode;
+			set => mode = value;
 		}
 
 		// For people: what is simulating now, or why the chosen device is not.
@@ -99,12 +105,15 @@ namespace DLS.Simulation
 		internal static bool TryRunSteps(SimChip chip, DevPinInstance[] inputPins, SimAudio audio, int steps)
 		{
 			string device = selectedDevice;
+			GpuMode wanted = mode;
+			bool everyGate = wanted != GpuMode.Changes;
+			if (device.Length > 0 && wanted == GpuMode.Auto && chip != null && !EngineChooser.UseGpu(chip)) device = string.Empty;
 			if (engine != null && (device != engineDevice || everyGate != engineEvaluatesEveryGate || !ReferenceEquals(chip, root) || SimulationReplayRecorder.Enabled)) Release();
 
 			if (device.Length == 0)
 			{
 				if (status.Length > 0) status = string.Empty;
-				failedDevice = null;
+				if (selectedDevice.Length == 0) failedDevice = null;
 				return false;
 			}
 
@@ -161,7 +170,7 @@ namespace DLS.Simulation
 
 		static void Start(SimChip chip, VulkanCompute.Device device)
 		{
-			bool sweep = everyGate;
+			bool sweep = mode != GpuMode.Changes;
 			netlist = new GpuNetlist(chip, !sweep);
 			if (netlist.OpCount == 0) throw new NotSupportedException("the circuit has no gates");
 
