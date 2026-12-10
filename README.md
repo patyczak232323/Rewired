@@ -44,7 +44,7 @@ The app checks for new releases on startup and can update itself on Windows, Lin
 - RHDL, a small language for describing chips in text (more below).
 - Truth tables for combinational chips. You can save one as a test.
 - Breakpoints on pins: stop when a pin changes, rises, falls or hits a value.
-- Experimental: run the simulation on the graphics card (NVIDIA, AMD or Intel, through OpenCL). Pick it under Settings > Simulation. It still simulates every gate. It pays off on big, busy circuits; small ones are faster on the CPU.
+- Experimental: run the simulation on the graphics card (NVIDIA, AMD or Intel, through OpenCL). Pick it under Settings > Simulation. It still simulates every gate. For now the CPU is usually faster.
 - Waveforms, replay and some diagnostics for when a circuit won't settle.
 - A 64×64 colour screen (4 bits per channel, double-buffered).
 - Export to Verilog, SVG and PNG.
