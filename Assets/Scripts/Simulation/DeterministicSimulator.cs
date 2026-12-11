@@ -341,6 +341,7 @@ namespace DLS.Simulation
 
 		public static void Reset()
 		{
+			PortHub.CloseAll();
 			topologyRoot = null;
 			topologyDirty = true;
 			observedCacheGeneration = CombinationalChipCacheManager.ReadyGeneration;
@@ -459,6 +460,8 @@ namespace DLS.Simulation
 					// not a new power-on and must not randomize existing storage.
 					needsInitialPropagation = true;
 				}
+
+				if (PortNumbersChanged) OpenPorts();
 				return;
 			}
 
@@ -491,6 +494,7 @@ namespace DLS.Simulation
 
 			if (root == null)
 			{
+				PortHub.CloseAll();
 				ResetCompiledArrays();
 				BindExternalInputs(root, inputPins);
 				return;
@@ -581,6 +585,22 @@ namespace DLS.Simulation
 				GetChipPath(combinationalChips[b].Chip)));
 
 			BindExternalInputs(root, inputPins);
+			OpenPorts();
+		}
+
+		// Set when a PORT chip's number was edited; the circuit's ports are opened again.
+		internal static volatile bool PortNumbersChanged;
+
+		static void OpenPorts()
+		{
+			PortNumbersChanged = false;
+			HashSet<int> ports = new();
+			foreach (RuntimeChip runtimeChip in sourceChips)
+			{
+				if (runtimeChip.Chip.ChipType == ChipType.Port) ports.Add(PortChip.Port(runtimeChip.Chip));
+			}
+
+			PortHub.SetPortsInUse(ports);
 		}
 
 		static void EnsureListCapacity<T>(List<T> list, int requiredCapacity)
@@ -745,6 +765,11 @@ namespace DLS.Simulation
 					sourceChips.Add(runtimeChip);
 					break;
 
+				case ChipType.Port:
+					sourceChips.Add(runtimeChip);
+					sequentialChips.Add(runtimeChip);
+					break;
+
 				case ChipType.Pulse:
 				case ChipType.DisplayRGB:
 				case ChipType.DisplayRGB64:
@@ -872,6 +897,15 @@ namespace DLS.Simulation
 						StageOutput(runtimeChip.OutputStart, isHeld ? PinState.LogicHigh : PinState.LogicLow);
 						break;
 					}
+
+					case ChipType.Port:
+					{
+						PortChip.Outputs(chip, out uint data, out uint ready, out uint connected);
+						StageOutput(runtimeChip.OutputStart + PortChip.PinData, data);
+						StageOutput(runtimeChip.OutputStart + PortChip.PinReady, ready);
+						StageOutput(runtimeChip.OutputStart + PortChip.PinConnected, connected);
+						break;
+					}
 				}
 			}
 
@@ -903,6 +937,10 @@ namespace DLS.Simulation
 
 					case ChipType.DisplayRGB64:
 						if (DisplayRgb64.Advance(chip)) MarkDirty(runtimeChip.CombinationalIndex);
+						break;
+
+					case ChipType.Port:
+						PortChip.Advance(chip);
 						break;
 				}
 			}

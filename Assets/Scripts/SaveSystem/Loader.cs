@@ -93,7 +93,8 @@ namespace DLS.SaveSystem
 		{
 			(ChipType type, string collection)[] added =
 			{
-				(ChipType.DisplayRGB64, "DISPLAY")
+				(ChipType.DisplayRGB64, "DISPLAY"),
+				(ChipType.Port, "BASIC")
 			};
 
 			foreach ((ChipType type, string collectionName) in added)

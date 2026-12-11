@@ -535,6 +535,14 @@ namespace DLS.Game
 			chip.InternalData[0] = widthNew;
 		}
 
+		public void NotifyPortNumberChanged(SubChipInstance chip, uint number)
+		{
+			SimChip simChip = rootSimChip.GetSubChipFromID(chip.ID);
+			simChip.InternalState[PortChip.PortIndex] = number;
+			chip.InternalData[0] = number;
+			RewiredEngine.NotifyPortNumbersChanged();
+		}
+
 		// Rom has been edited, so simulation must be updated
 		public void NotifyRomContentsEdited(SubChipInstance romChip)
 		{
@@ -850,6 +858,7 @@ namespace DLS.Game
 		public void NotifyExit()
 		{
 			simThreadActive = false;
+			PortHub.CloseAll();
 		}
 
 		void SimThread()

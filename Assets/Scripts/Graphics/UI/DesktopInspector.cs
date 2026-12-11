@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
+using DLS.Simulation;
 using Seb.Types;
 using Seb.Vis;
 using Seb.Vis.UI;
@@ -101,6 +102,13 @@ namespace DLS.Graphics
 				y = Line(MobilePalette.Describe(project, subchip.Description.Name), left, y, width, RewiredUI.DimText);
 				if (!string.IsNullOrWhiteSpace(subchip.Label)) y = Line("Label: " + subchip.Label, left, y, width, RewiredUI.SecondaryText);
 				if (subchip.ChipType == ChipType.Key && !string.IsNullOrEmpty(subchip.activationKeyString)) y = Line("Key: " + subchip.activationKeyString, left, y, width, RewiredUI.SecondaryText);
+
+				if (subchip.ChipType == ChipType.Port)
+				{
+					int port = (int)subchip.InternalData[0];
+					y = Line($"TCP 127.0.0.1:{port}", left, y, width, RewiredUI.SecondaryText);
+					y = Line(PortHub.Describe(port), left, y, width, RewiredUI.SecondaryText);
+				}
 
 				y = PinList("INPUTS", subchip.InputPins, left, y - 0.4f, width);
 				y = PinList("OUTPUTS", subchip.OutputPins, left, y - 0.2f, width);

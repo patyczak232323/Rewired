@@ -51,7 +51,9 @@ namespace DLS.Game
 				CreateBus(PinBitCount.Bit8),
 				CreateBusTerminus(PinBitCount.Bit8),
 				// ---- Audio ----
-				CreateBuzzer()
+				CreateBuzzer(),
+				// ---- Talking to programs ----
+				CreatePort()
 			};
 		}
 
@@ -80,6 +82,30 @@ namespace DLS.Game
 			Vector2 size = new(CalculateGridSnappedWidth(GridSize * 9), height);
 
 			return CreateBuiltinChipDescription(ChipType.Buzzer, size, col, inputPins, null, null);
+		}
+
+		static ChipDescription CreatePort()
+		{
+			// Pins in the order PortChip reads them.
+			PinDescription[] inputPins =
+			{
+				CreatePinDescription("SEND", 0, PinBitCount.Bit8),
+				CreatePinDescription("WRITE", 1),
+				CreatePinDescription("READ", 2),
+				CreatePinDescription("CLOCK", 3)
+			};
+
+			PinDescription[] outputPins =
+			{
+				CreatePinDescription("DATA", 4, PinBitCount.Bit8),
+				CreatePinDescription("READY", 5),
+				CreatePinDescription("CONNECTED", 6)
+			};
+
+			Color col = new(0.16f, 0.4f, 0.36f);
+			Vector2 size = new(GridSize * 9, SubChipInstance.MinChipHeightForPins(inputPins, outputPins));
+
+			return CreateBuiltinChipDescription(ChipType.Port, size, col, inputPins, outputPins);
 		}
 
 		static ChipDescription CreateROM_8()

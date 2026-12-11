@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
+using DLS.Simulation;
 using UnityEngine;
 using Random = System.Random;
 
@@ -106,6 +107,7 @@ namespace DLS.SaveSystem
 			{
 				ChipType.Rom_256x16 => new uint[256], // ROM contents
 				ChipType.Key => new uint[] { 'K' }, // Key binding
+				ChipType.Port => new uint[] { PortHub.DefaultPort }, // TCP port number
 				ChipType.Pulse => new uint[] { 50, 0, 0 }, // Pulse width, ticks remaining, input state old
 				ChipType.DisplayLED => new uint[] { 0 }, // LED colour
 				_ => ChipTypeHelper.IsBusType(type) ? new uint[2] : null

@@ -86,6 +86,7 @@ namespace DLS.Simulation
 					ChipType.Rom_256x16 => addressSize_8Bit,
 					ChipType.Pulse => 3,
 					ChipType.Key => 1,
+					ChipType.Port => PortChip.StateLength,
 					ChipType.DisplayLED => 1,
 					_ => 0
 				};
@@ -97,6 +98,7 @@ namespace DLS.Simulation
 					InternalState = new uint[stateLength];
 					if (ChipType == ChipType.Pulse) InternalState[0] = 50;
 					else if (ChipType == ChipType.Key) InternalState[0] = 'K';
+					else if (ChipType == ChipType.Port) InternalState[PortChip.PortIndex] = PortHub.DefaultPort;
 
 					if (serializedStateLength > 0)
 					{

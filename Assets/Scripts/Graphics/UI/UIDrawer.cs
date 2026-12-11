@@ -19,6 +19,7 @@ namespace DLS.Graphics
 			RebindKeyChip,
 			RomEdit,
 			PulseEdit,
+			PortEdit,
 			UnsavedChanges,
 			Search,
 			ChipLabelPopup,
@@ -102,6 +103,7 @@ namespace DLS.Graphics
 			else if (menuToDraw == MenuType.Search) SearchPopup.DrawMenu();
 			else if (menuToDraw == MenuType.ChipLabelPopup) ChipLabelMenu.DrawMenu();
 			else if (menuToDraw == MenuType.PulseEdit) PulseEditMenu.DrawMenu();
+			else if (menuToDraw == MenuType.PortEdit) PortEditMenu.DrawMenu();
 			else if (menuToDraw == MenuType.TruthTable) TruthTableMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Export) ExportMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Breakpoint) BreakpointMenu.DrawMenu();
@@ -152,6 +154,7 @@ namespace DLS.Graphics
 				else if (ActiveMenu == MenuType.Search) SearchPopup.OnMenuOpened();
 				else if (ActiveMenu == MenuType.ChipLabelPopup) ChipLabelMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.PulseEdit) PulseEditMenu.OnMenuOpened();
+				else if (ActiveMenu == MenuType.PortEdit) PortEditMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.TruthTable) TruthTableMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Export) ExportMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Breakpoint) BreakpointMenu.OnMenuOpened();
