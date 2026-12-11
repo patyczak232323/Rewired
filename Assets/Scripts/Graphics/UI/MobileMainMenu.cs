@@ -51,7 +51,7 @@ namespace DLS.Graphics
 		public static void Draw()
 		{
 			RewiredEngine.UpdatePaused();
-			UI.DrawFullscreenPanel(ColHelper.MakeCol255(23, 24, 28));
+			UI.DrawFullscreenPanel(RewiredUI.Screen);
 
 			Rect safe = MobileUI.SafeRectUI;
 			DrawHeader(safe);

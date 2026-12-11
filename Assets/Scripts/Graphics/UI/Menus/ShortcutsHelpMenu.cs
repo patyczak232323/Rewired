@@ -89,7 +89,7 @@ namespace DLS.Graphics
 				float rightBottom = DrawColumn(rightColumn, new Vector2(topLeft.x + columnWidth + ColumnGap, top), columnWidth);
 				float bottom = Mathf.Min(leftBottom, rightBottom) - 0.6f;
 
-				DesktopTheme.Text("Change any shortcut in SETTINGS > KEY BINDINGS on the main menu.", new Vector2(topLeft.x, bottom - 1f), 0.44f, RewiredUI.DimText);
+				DesktopTheme.Text("Change any shortcut in SHORTCUTS on the main menu.", new Vector2(topLeft.x, bottom - 1f), 0.44f, RewiredUI.DimText);
 				Vector2 closeSize = new(10f, 2.4f);
 				close = DesktopTheme.Button("CLOSE", DesktopTheme.Neutral, new Vector2(topLeft.x + Width - closeSize.x, bottom), closeSize);
 

@@ -75,7 +75,7 @@ namespace DLS.Graphics
 				title,
 				theme.FontBold,
 				theme.FontSizeRegular * (major ? 0.86f : 0.72f),
-				bounds.CentreLeft + Vector2.right * 0.2f,
+				bounds.CentreLeft + Vector2.right * 0.5f,
 				Anchor.TextCentreLeft,
 				Color.white);
 

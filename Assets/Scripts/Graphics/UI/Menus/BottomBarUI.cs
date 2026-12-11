@@ -215,7 +215,7 @@ namespace DLS.Graphics
 			DesktopTheme.Text(text, bounds.CentreLeft + Vector2.right * 2.2f, scale, Color.white, Anchor.TextCentreLeft, true);
 			if (detail.Length > 0) DesktopTheme.Text(detail, bounds.CentreRight + Vector2.left * 0.9f, detailScale, RewiredUI.DimText, Anchor.TextCentreRight);
 			UI.OverridePreviousBounds(bounds);
-			DesktopTheme.Hint("Clock speed now, of the speed set", Project.ActiveProject == null ? null : KeyboardShortcuts.GetBindingDisplayString(ShortcutAction.Preferences));
+			if (!inOtherMenu) DesktopTheme.Hint("Clock speed now, of the speed set", KeyboardShortcuts.GetBindingDisplayString(ShortcutAction.Preferences));
 			return topLeft.x;
 		}
 

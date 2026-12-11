@@ -197,7 +197,7 @@ namespace DLS.Graphics
 				const float nameWidth = 22f;
 
 				// Draw chip name (drawn as non-interactive button)
-				ButtonTheme nameTheme = ActiveUITheme.ChipLibraryChipToggleOn;
+				ButtonTheme nameTheme = ActiveUITheme.ChipLibraryChipToggleOff;
 				string displayName = Project.ActiveProject.chipLibrary.IsGlobalChip(chipName) ? chipName + "  [GLOBAL]" : chipName;
 				UI.Button(displayName, nameTheme, topLeft, new Vector2(nameWidth, ButtonHeight), true, false, false, Anchor.TopLeft, true, 1, true);
 

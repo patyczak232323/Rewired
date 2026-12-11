@@ -140,7 +140,7 @@ namespace DLS.Graphics
 
 				// --- Menu colours ---
 				MenuPanelCol = menuPanelCol,
-				MenuBackgroundOverlayCol = new Color(0, 0, 0, 0.78f),
+				MenuBackgroundOverlayCol = new Color(0.02f, 0.025f, 0.035f, 0.7f),
 				// --- Buttons ---
 				ButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(48, 53, 66), MakeCol255(76, 110, 245), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),
 				ProjectSelectionButton = MakeButtonTheme(fontRegular, MakeCol255(30, 34, 43), MakeCol255(44, 57, 104), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),

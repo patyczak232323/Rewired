@@ -306,7 +306,7 @@ namespace DLS.Graphics
 		}
 
 		// The background of full-screen tools, the same as the home screen's.
-		public static Color ScreenCol => ColHelper.MakeCol255(23, 24, 28);
+		public static Color ScreenCol => RewiredUI.Screen;
 
 		static bool HidesBoard(UIDrawer.MenuType menu) => menu is UIDrawer.MenuType.ChipSave or UIDrawer.MenuType.ChipLibrary or
 			UIDrawer.MenuType.Preferences or UIDrawer.MenuType.SimulationDiagnostics or
