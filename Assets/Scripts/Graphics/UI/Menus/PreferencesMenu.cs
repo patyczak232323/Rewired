@@ -251,7 +251,7 @@ namespace DLS.Graphics
 			DrawTabs(topLeft);
 			Vector2 contentTopLeft = topLeft + Vector2.down * (TabsHeight + 1);
 			float contentHeight = height - TabsHeight - closeSize.y - 2;
-			if (shown == Tab.AllProjects) MainMenu.DrawSettingsBody(topLeft.x, contentTopLeft.y);
+			if (shown == Tab.AllProjects) MainMenu.DrawSettingsBody(topLeft.x, contentTopLeft.y, area.Bottom + closeSize.y + 1);
 			else MainMenu.DrawKeyBindingsList(contentTopLeft, new Vector2(menuWidth, contentHeight));
 
 			bool close = UI.Button("CLOSE", DrawSettings.ActiveUITheme.ButtonTheme, area.BottomLeft, closeSize, true, false, false, Anchor.BottomLeft);

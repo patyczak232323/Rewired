@@ -487,7 +487,7 @@ namespace DLS.Graphics
 		public const float SettingsWidth = 66;
 
 		// The settings for all projects, also shown inside a project.
-		public static void DrawSettingsBody(float left, float y)
+		public static void DrawSettingsBody(float left, float y, float bottom = 0)
 		{
 			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
 			WheelSelectorTheme wheel = theme.OptionsWheel;
