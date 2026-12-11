@@ -496,7 +496,7 @@ namespace DLS.Graphics
 			float right = left + width - 1.2f;
 			Vector2 wheelSize = new(30, 2.4f);
 
-			y = Section("WINDOW", 5, y);
+			y = Section("WINDOW AND LANGUAGE", 5, y);
 			Vector2 control = Row("Language", null);
 			int languageOld = Language.IsPolish ? 1 : 0;
 			int languageNew = UI.WheelSelector(languageOld, languageNames, control, wheelSize, wheel, Anchor.CentreRight);
@@ -517,9 +517,10 @@ namespace DLS.Graphics
 			EditedAppSettings.VSyncEnabled = UI.WheelSelector(EditedAppSettings.VSyncEnabled ? 1 : 0, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
 
 			control = Row("Text size", null);
-			EditedAppSettings.LargeText = UI.WheelSelector(EditedAppSettings.LargeText ? 1 : 0, SettingsWheelTextOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
+			bool largeText = UI.WheelSelector(EditedAppSettings.LargeText ? 1 : 0, SettingsWheelTextOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
+			if (largeText != EditedAppSettings.LargeText) ChooseLargeText(largeText);
 
-			y = Section("PERFORMANCE", 2, y);
+			y = Section("PERFORMANCE AND UPDATES", 2, y);
 			// An experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser.
 			bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
 			control = Row("Rendering", "GPU: smoother with big circuits.");
@@ -561,8 +562,8 @@ namespace DLS.Graphics
 			{
 				float centreY = rowTop - RowHeight / 2;
 				bool hasAbout = !string.IsNullOrEmpty(about);
-				DesktopTheme.Text(label, new Vector2(left + 1.2f, centreY + (hasAbout ? 0.62f : 0)), 0.74f, Color.white);
-				if (hasAbout) DesktopTheme.Text(about, new Vector2(left + 1.2f, centreY - 0.75f), 0.48f, RewiredUI.DimText);
+				DesktopTheme.Text(label, new Vector2(left + 1.2f, centreY + (hasAbout ? 0.62f * DesktopTheme.RowZoom / 1.18f : 0)), 0.74f, Color.white);
+				if (hasAbout) DesktopTheme.Text(about, new Vector2(left + 1.2f, centreY - 0.75f * DesktopTheme.RowZoom / 1.18f), 0.48f, RewiredUI.DimText);
 				rowTop -= RowHeight;
 				return new Vector2(right, centreY);
 			}
@@ -579,12 +580,28 @@ namespace DLS.Graphics
 			Main.SaveAppSettings(settings);
 		}
 
-		const float RowHeight = 3.2f;
+		// Takes effect at once, like the language: nothing about the window changes.
+		static void ChooseLargeText(bool large)
+		{
+			EditedAppSettings.LargeText = large;
+			if (settingsWhenOpened.HasValue)
+			{
+				AppSettings opened = settingsWhenOpened.Value;
+				opened.LargeText = large;
+				settingsWhenOpened = opened;
+			}
+
+			AppSettings settings = Main.ActiveAppSettings;
+			settings.LargeText = large;
+			Main.SaveAppSettings(settings);
+		}
+
+		static float RowHeight => 3.2f * DesktopTheme.RowZoom / 1.18f;
 		static float rowTop; // of the next row in the settings
 
 		static bool SettingsChanged(AppSettings a, AppSettings b) =>
 			a.ResolutionX != b.ResolutionX || a.ResolutionY != b.ResolutionY || a.fullscreenMode != b.fullscreenMode || a.VSyncEnabled != b.VSyncEnabled ||
-			a.LargeText != b.LargeText || a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
+			a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
 
 		static void DrawKeyBindingsScreen()
 		{

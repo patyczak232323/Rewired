@@ -75,6 +75,9 @@ namespace DLS.Game
 				return string.Join("\n", lines);
 			}
 
+			// A mark before a name, as on the collections: ▶ BASIC.
+			if (text.Length > 2 && text[1] == ' ' && !char.IsLetterOrDigit(text[0])) return text.Substring(0, 2) + Translate(text.Substring(2));
+
 			string trimmed = text.Trim();
 			if (trimmed.Length == 0) return text;
 			if (trimmed.Length != text.Length && polish.ContainsKey(trimmed))
@@ -88,7 +91,7 @@ namespace DLS.Game
 		}
 
 		// Words that stay in capitals.
-		static readonly HashSet<string> abbreviations = new() { "GPU", "CPU", "ROM", "RAM", "NAND", "HEX", "TCP", "LUT", "OK", "I/O" };
+		static readonly HashSet<string> abbreviations = new() { "GPU", "CPU", "ROM", "RAM", "NAND", "HEX", "TCP", "LUT", "OK", "I/O", "IN/OUT" };
 
 		// NEW CHIP becomes New chip; a text that already has small letters is left alone.
 		static string OrdinaryLetters(string text)
@@ -150,6 +153,23 @@ namespace DLS.Game
 			Pattern(@"^BREAKPOINT  /  (.+)$", m => "Punkt zatrzymania  /  " + m.Groups[1].Value),
 			Pattern(@"^(\d+) ROWS$", m => "wiersze: " + m.Groups[1].Value),
 			Pattern(@"^Nothing matches (.+)$", m => "Nic nie pasuje do " + m.Groups[1].Value),
+			Pattern(@"^FRAME (\d+)   \|   (.+)$", m => $"krok {m.Groups[1].Value}   |   {Translate(m.Groups[2].Value)}"),
+			Pattern(@"^gates (\d+)   signals (\d+)   targets (\d+)$", m => $"bramki {m.Groups[1].Value}   sygnały {m.Groups[2].Value}   cele {m.Groups[3].Value}"),
+			Pattern(@"^Last profile: (.+) ms   \|   gates (\d+)   \|   delta (\d+)$", m => $"Ostatni pomiar: {m.Groups[1].Value} ms   |   bramki {m.Groups[2].Value}   |   fale {m.Groups[3].Value}"),
+			Pattern(@"^(\S+) steps/s   \|   (\S+) us avg   \|   (\S+) us max$", m => $"{m.Groups[1].Value} kroków/s   |   średnio {m.Groups[2].Value} µs   |   najwyżej {m.Groups[3].Value} µs"),
+			Pattern(@"^Recording (\d+) frames\.\.\.$", m => $"Nagrywam, kroki: {m.Groups[1].Value}..."),
+			Pattern(@"^Replay OK: (\d+) frames matched$", m => $"Powtórka zgodna: {m.Groups[1].Value} kroków"),
+			Pattern(@"^Replay FAILED: (.+)$", m => "Powtórka niezgodna: " + m.Groups[1].Value),
+			Pattern(@"^\+ (\d+) MORE PROBES$", m => $"i jeszcze próbniki: {m.Groups[1].Value}"),
+			Pattern(@"^(\d+)b   NOW (\S+)   TRANSITIONS (\d+)$", m => $"{m.Groups[1].Value} b   teraz {m.Groups[2].Value}   zmiany {m.Groups[3].Value}"),
+			Pattern(@"^steps/s(.*)$", m => "kroki/s" + m.Groups[1].Value),
+			Pattern(@"^(\d+) SAMPLED ROWS / (\d+) INPUT BITS$", m => $"wiersze (próbka): {m.Groups[1].Value}, bity wejść: {m.Groups[2].Value}"),
+			Pattern(@"^Test recorded \((\d+) rows\)\.$", m => $"Zapisano test ({m.Groups[1].Value} wierszy)."),
+			Pattern(@"^TEST PASSED \((.+)\)$", m => $"Test zaliczony ({m.Groups[1].Value})"),
+			Pattern(@"^TEST FAILED: (\d+) rows\. Row (\d+): (.+) = (.+), expected (.+)$", m => $"Test niezaliczony: wiersze {m.Groups[1].Value}. Wiersz {m.Groups[2].Value}: {m.Groups[3].Value} = {m.Groups[4].Value}, oczekiwano {m.Groups[5].Value}"),
+			Pattern(@"^No truth table: (.+)$", m => "Brak tabeli prawdy: " + m.Groups[1].Value),
+			Pattern(@"^Now: pause when (.+)$", m => "Teraz: zatrzymaj, gdy " + m.Groups[1].Value),
+			Pattern(@"^DISPLAYS \((\d+)\):?$", m => $"Wyświetlacze ({m.Groups[1].Value})"),
 			Pattern(@"^Show grid(.*)$", m => "Pokazuj siatkę" + m.Groups[1].Value, RegexOptions.Singleline),
 			Pattern(@"^Sim Status(.*)$", m => "Symulacja" + m.Groups[1].Value, RegexOptions.Singleline),
 			Pattern(@"^This project requires version (.+) or later\.$", m => $"Ten projekt wymaga wersji {m.Groups[1].Value} lub nowszej."),

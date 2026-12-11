@@ -424,16 +424,9 @@ namespace DLS.Graphics
 
 				Bounds2D bounds = UI.GetCurrentBoundsScope();
 				Vector2 menuSize = new(menuWidth, bounds.Height);
-				if (mobile)
-				{
-					// A card in the app's own style instead of the desktop's white outline.
-					UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.3f, RewiredUI.SurfaceRaised);
-					RewiredUI.DrawFrame(Bounds2D.CreateFromCentreAndSize(bounds.Centre, menuSize + Vector2.one * 0.3f));
-				}
-				else
-				{
-					UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.5f, ColHelper.MakeCol(0.91f));
-				}
+				// A card in the app's own style.
+				UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.3f, RewiredUI.SurfaceRaised);
+				RewiredUI.DrawFrame(Bounds2D.CreateFromCentreAndSize(bounds.Centre, menuSize + Vector2.one * 0.3f));
 			}
 
 			wasMouseOverMenu = UI.MouseInsideBounds(UI.PrevBounds);
