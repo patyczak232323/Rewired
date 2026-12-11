@@ -18,6 +18,9 @@ namespace Seb.Vis.UI
 
 		const string MString = "M";
 
+		// How round the corners of buttons and panels are, in UI units.
+		public const float CornerRadius = 0.3f;
+
 		// The canvas is DefaultWidth units wide unless the scope says otherwise (a phone held
 		// upright uses fewer units across, so a unit keeps roughly its size on screen).
 		public const float DefaultWidth = 100;
@@ -387,7 +390,7 @@ namespace Seb.Vis.UI
 					}
 				}
 
-				Draw.Quad(scrollbar_ss.centre, scrollbar_ss.size, scrollBarCol);
+				Draw.RoundedQuad(scrollbar_ss.centre, scrollbar_ss.size, CornerRadius * scale, scrollBarCol);
 			}
 
 			OnFinishedDrawingUIElement(scrollbarArea.Centre, scrollbarArea.Size);
@@ -707,6 +710,20 @@ namespace Seb.Vis.UI
 			OnFinishedDrawingUIElement(centre, size);
 		}
 
+		// A panel with rounded corners (square ones if the colour is see-through).
+		public static void DrawRoundedPanel(Vector2 pos, Vector2 size, Color col, Anchor anchor = Anchor.Centre, float radius = CornerRadius)
+		{
+			Vector2 centre = CalculateCentre(pos, size, anchor);
+
+			if (IsRendering)
+			{
+				(Vector2 centre, Vector2 size) ss = UIToScreenSpace(centre, size);
+				Draw.RoundedQuad(ss.centre, ss.size, radius * scale, col);
+			}
+
+			OnFinishedDrawingUIElement(centre, size);
+		}
+
 		public static void DrawLine(Vector2 a, Vector2 b, float thickness, Color col)
 		{
 			if (IsRendering)
@@ -889,7 +906,7 @@ namespace Seb.Vis.UI
 
 				// --- Draw ---
 				Color buttonCol = theme.buttonCols.GetCol(mouseOver && MobileInputBridge.PointerHovering, mouseIsDown, enabled);
-				Draw.Quad(ss.centre, ss.size, buttonCol);
+				Draw.RoundedQuad(ss.centre, ss.size, CornerRadius * scale, buttonCol);
 
 				Color textCol = theme.textCols.GetCol(mouseOver && MobileInputBridge.PointerHovering, mouseIsDown, enabled);
 				if (!string.IsNullOrEmpty(text))
@@ -1018,7 +1035,7 @@ namespace Seb.Vis.UI
 
 				// --- Draw ---
 				Color buttonCol = theme.buttonCols.GetCol(mouseOver && MobileInputBridge.PointerHovering, mouseIsDown, enabled);
-				Draw.Quad(ss.centre, ss.size, buttonCol);
+				Draw.RoundedQuad(ss.centre, ss.size, CornerRadius * scale, buttonCol);
 
 				Color textCol = theme.textCols.GetCol(mouseOver && MobileInputBridge.PointerHovering, mouseIsDown, enabled);
 				if (!string.IsNullOrEmpty(text))
@@ -1088,8 +1105,7 @@ namespace Seb.Vis.UI
 				Vector2 backgroundPanelSize = new(size.x - buttonWidth * 2, size.y);
 
 				// Draw background panel
-				float panelPad = buttonWidth;
-				DrawPanel(pos, backgroundPanelSize + Vector2.right * panelPad, theme.backgroundCol, anchor);
+				DrawRoundedPanel(centre, size, theme.backgroundCol);
 
 				// Draw text
 				using (CreateMaskScope(Bounds2D.CreateFromCentreAndSize(centre, backgroundPanelSize)))

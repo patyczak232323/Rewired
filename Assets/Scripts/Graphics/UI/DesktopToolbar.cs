@@ -102,7 +102,7 @@ namespace DLS.Graphics
 				string paused = breakpoint == null
 					? $"  •  PAUSED, STEP {project.simPausedSingleStepCounter}"
 					: $"  •  BREAKPOINT: {breakpoint.ToUpperInvariant()}";
-				DrawSegment(paused, lineX, x + width, lineY, lineScale, breakpoint == null ? new Color(0.62f, 0.68f, 0.95f) : Color.yellow);
+				DrawSegment(paused, lineX, x + width, lineY, lineScale, breakpoint == null ? RewiredUI.PausedText : Color.yellow);
 			}
 		}
 
@@ -173,7 +173,7 @@ namespace DLS.Graphics
 			float x = UI.Width - Edge;
 			float detailsWidth = DesktopTheme.LabelButtonWidth("DETAILS", theme, false);
 			x -= detailsWidth;
-			if (DesktopTheme.Button("DETAILS", DesktopTheme.Toggle(DesktopLayout.InspectorOpen), new Vector2(x, y), new Vector2(detailsWidth, h)))
+			if (DesktopTheme.PanelButton("DETAILS", DesktopLayout.InspectorOpen, new Vector2(x, y), new Vector2(detailsWidth, h)))
 			{
 				DesktopLayout.ToggleInspector();
 			}
@@ -182,7 +182,7 @@ namespace DLS.Graphics
 
 			float partsWidth = DesktopTheme.LabelButtonWidth("PARTS", theme, false);
 			x -= Gap + partsWidth;
-			if (DesktopTheme.Button("PARTS", DesktopTheme.Toggle(DesktopLayout.PartsPanelOpen && project.CanEditViewedChip), new Vector2(x, y), new Vector2(partsWidth, h), project.CanEditViewedChip))
+			if (DesktopTheme.PanelButton("PARTS", DesktopLayout.PartsPanelOpen && project.CanEditViewedChip, new Vector2(x, y), new Vector2(partsWidth, h), project.CanEditViewedChip))
 			{
 				DesktopLayout.TogglePartsPanel();
 			}

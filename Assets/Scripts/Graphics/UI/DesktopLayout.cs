@@ -110,6 +110,19 @@ namespace DLS.Graphics
 		public static ButtonTheme Danger => MobileTheme.WithFontScale(MobileTheme.Danger, 0.74f);
 		public static ButtonTheme Toggle(bool on) => on ? Primary : Neutral;
 
+		// A button that shows or hides a panel: calm either way, with a gold line under it while
+		// the panel is shown.
+		public static bool PanelButton(string label, bool shown, Vector2 topLeft, Vector2 size, bool enabled = true)
+		{
+			ButtonTheme theme = shown ? Neutral : Quiet;
+			if (!shown) theme.textCols.normal = RewiredUI.DimText;
+			bool pressed = Button(label, theme, topLeft, size, enabled);
+			Bounds2D bounds = UI.PrevBounds;
+			if (shown) UI.DrawRoundedPanel(bounds.CentreBottom + Vector2.up * 0.12f, new Vector2(size.x - 1.2f, 0.16f), RewiredUI.Gold, Anchor.Centre, 0.08f);
+			UI.OverridePreviousBounds(bounds);
+			return pressed;
+		}
+
 		// Clicks that land on an open context menu are the menu's.
 		static bool IgnoreInputs => ContextMenu.HasFocus();
 

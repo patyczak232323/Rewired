@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
@@ -16,7 +17,6 @@ namespace DLS.Graphics
 	public static class MainMenu
 	{
 		public const int MaxProjectNameLength = 20;
-		const bool capitalize = true;
 
 		static MenuScreen activeMenuScreen = MenuScreen.Main;
 		static PopupKind activePopup = PopupKind.None;
@@ -34,29 +34,10 @@ namespace DLS.Graphics
 		static readonly string[] SettingsWheelRenderingOptions = { "STANDARD", "GPU (BETA)" };
 
 		static readonly Func<string, bool> projectNameValidator = ProjectNameValidator;
-		static readonly UI.ScrollViewDrawContentFunc loadProjectScrollViewDrawer = DrawAllProjectsInScrollView;
+		static readonly UI.ScrollViewDrawContentFunc projectCardsDrawer = DrawProjectCards;
 		static readonly UI.ScrollViewDrawContentFunc keyBindingsScrollViewDrawer = DrawKeyBindingsScrollView;
 		static readonly ShortcutAction[] configurableShortcutActions = (ShortcutAction[])Enum.GetValues(typeof(ShortcutAction));
 		static int shortcutCaptureIndex = -1;
-
-
-		static readonly string[] menuButtonNames =
-		{
-			FormatButtonString("New Project"),
-			FormatButtonString("Open Project"),
-			FormatButtonString("Settings"),
-			FormatButtonString("About"),
-			FormatButtonString("Quit")
-		};
-
-		static readonly string[] openProjectButtonNames =
-		{
-			FormatButtonString("Back"),
-			FormatButtonString("Delete"),
-			FormatButtonString("Duplicate"),
-			FormatButtonString("Rename"),
-			FormatButtonString("Open")
-		};
 
 		static readonly Vector2Int[] Resolutions =
 		{
@@ -68,26 +49,20 @@ namespace DLS.Graphics
 
 		static readonly string[] ResolutionNames = Resolutions.Select(r => ResolutionToString(r)).ToArray();
 		static readonly string[] FullScreenResName = Resolutions.Select(r => ResolutionToString(Main.FullScreenResolution)).ToArray();
-		static readonly string[] settingsButtonGroupNames = { "EXIT", "APPLY" };
-		static readonly bool[] settingsButtonGroupStates = new bool[settingsButtonGroupNames.Length];
-
-		static readonly bool[] openProjectButtonStates = new bool[openProjectButtonNames.Length];
-
 		static ProjectDescription[] allProjectDescriptions;
 		static string[] allProjectNames;
 		static (bool compatible, string message)[] projectCompatibilities;
 		static string[] projectWarnings;
 		static string[] projectSummaries;
-		static float lastProjectClickTime = -1;
-		static bool openProjectRequested;
+		// Indices of the projects, most recently used first.
+		static int[] projectOrder;
+		// The settings as they were when their screen opened, to tell whether anything was changed.
+		static AppSettings? settingsWhenOpened;
 
 		static int selectedProjectIndex;
 
-		static readonly string authorString = "Rewired by: @patyczak232323";
-		static readonly string versionString = $"Rewired v{Main.RewiredVersion} ({Main.RewiredLastUpdatedString})";
+		static readonly string versionString = $"v{Main.RewiredVersion}  \u2022  {Main.RewiredLastUpdatedString}";
 		static string SelectedProjectName => allProjectDescriptions[selectedProjectIndex].ProjectName;
-
-		static string FormatButtonString(string s) => capitalize ? s.ToUpper() : s;
 
 		public static void Draw()
 		{
@@ -99,43 +74,33 @@ namespace DLS.Graphics
 				{
 					shortcutCaptureIndex = -1;
 				}
-				else if (activeMenuScreen == MenuScreen.KeyBindings)
-				{
-					activeMenuScreen = MenuScreen.Settings;
-				}
 				else
 				{
 					BackToMain();
 				}
 			}
 
-			UI.DrawFullscreenPanel(ColHelper.MakeCol255(29, 30, 34));
+			UI.DrawFullscreenPanel(RewiredUI.Screen);
 
-			// Branding belongs only to the landing screen. Submenus need the full
-			// canvas so the large Rewired title cannot overlap their content.
-			if (activeMenuScreen == MenuScreen.Main)
+			using (UI.BeginDisabledScope(activePopup != PopupKind.None))
 			{
-				DrawBranding();
-				DrawVersionInfo();
-			}
+				DrawSidebar();
 
-			switch (activeMenuScreen)
-			{
-				case MenuScreen.Main:
-					DrawMainScreen();
-					break;
-				case MenuScreen.LoadProject:
-					DrawLoadProjectScreen();
-					break;
-				case MenuScreen.Settings:
-					DrawSettingsScreen();
-					break;
-				case MenuScreen.KeyBindings:
-					DrawKeyBindingsScreen();
-					break;
-				case MenuScreen.About:
-					DrawAboutScreen();
-					break;
+				switch (activeMenuScreen)
+				{
+					case MenuScreen.Main:
+						DrawProjectsScreen();
+						break;
+					case MenuScreen.Settings:
+						DrawSettingsScreen();
+						break;
+					case MenuScreen.KeyBindings:
+						DrawKeyBindingsScreen();
+						break;
+					case MenuScreen.About:
+						DrawAboutScreen();
+						break;
+				}
 			}
 
 			switch (activePopup)
@@ -163,33 +128,109 @@ namespace DLS.Graphics
 			RefreshLoadedProjects();
 		}
 
-		static void DrawBranding()
+		// ---- Sidebar: the logo, the screens, the version and updates ----
+
+		const float SidebarWidth = 19;
+		const float ContentLeft = SidebarWidth + 4;
+		const float ContentWidth = UI.DefaultWidth - ContentLeft - 4;
+		static float ContentTop => UI.Height - 4;
+
+		static void DrawSidebar()
 		{
-			const string title = "REWIRED";
-			const string subtitle = "DIGITAL LOGIC SIMULATOR";
-			const float titleFontSize = 18.0f;
-			const float subtitleFontSize = 3.5f;
-			const float titleHeight = 24.5f;
-			const float shaddowOffset = -0.33f;
-			Color shadowCol = ColHelper.MakeCol255(87, 94, 230);
-			Color subtitleCol = new(1, 1, 1, 0.55f);
+			UI.DrawPanel(UI.TopLeft, new Vector2(SidebarWidth, UI.Height), MobileTheme.BarCol, Anchor.TopLeft);
+			UI.DrawLine(new Vector2(SidebarWidth, 0), new Vector2(SidebarWidth, UI.Height), 0.06f, MobileTheme.LineCol);
 
-			// Logo to the left of the title, the two centred together. The logo's square has room
-			// round the chip for its pins, so it is sized and spaced by the chip as drawn.
-			Vector2 titleSize = UI.CalculateTextSize(title, titleFontSize, FontType.Born2bSporty);
-			float logoVisible = titleSize.y * 0.92f;
-			float logoSize = logoVisible / RewiredLogo.DrawnFraction;
-			const float logoGap = 2.4f;
-			float titleShift = (logoVisible + logoGap) / 2;
-			Vector2 titleTop = UI.Centre + new Vector2(titleShift, titleHeight);
-			RewiredLogo.Draw(titleTop + new Vector2(-titleSize.x / 2 - logoGap - logoVisible / 2, -titleSize.y / 2), logoSize);
+			// The logo's square has room round the chip for its pins, so it is placed by the chip.
+			const float logoSize = 6.2f;
+			Vector2 logoCentre = new(1.6f + logoSize * RewiredLogo.DrawnFraction / 2, UI.Height - 5f);
+			RewiredLogo.Draw(logoCentre, logoSize);
+			Vector2 titlePos = new(logoCentre.x + logoSize * RewiredLogo.DrawnFraction / 2 + 1.1f, logoCentre.y + 0.5f);
+			UI.DrawText("REWIRED", FontType.Born2bSporty, 3.6f, titlePos, Anchor.TextCentreLeft, Color.white);
+			DesktopTheme.Text("logic simulator", titlePos + Vector2.down * 2.05f, 0.42f, RewiredUI.DimText);
 
-			UI.DrawText(title, FontType.Born2bSporty, titleFontSize, titleTop + Vector2.up * shaddowOffset, Anchor.CentreTop, shadowCol);
-			UI.DrawText(title, FontType.Born2bSporty, titleFontSize, titleTop, Anchor.CentreTop, Color.white);
+			float y = UI.Height - 11;
+			if (SidebarItem("PROJECTS", activeMenuScreen == MenuScreen.Main, ref y)) BackToMain();
+			if (SidebarItem("SETTINGS", activeMenuScreen == MenuScreen.Settings, ref y)) OpenSettings();
+			if (SidebarItem("SHORTCUTS", activeMenuScreen == MenuScreen.KeyBindings, ref y)) OpenKeyBindings();
+			if (SidebarItem("ABOUT", activeMenuScreen == MenuScreen.About, ref y)) activeMenuScreen = MenuScreen.About;
 
-			// Under the title, clear of its shadow.
-			Vector2 subtitleTop = titleTop + Vector2.down * (titleSize.y + 1.6f);
-			UI.DrawText(subtitle, FontType.Born2bSporty, subtitleFontSize, subtitleTop, Anchor.CentreTop, subtitleCol);
+			y = 9.6f;
+			DrawUpdateStatus(ref y);
+			y = 5.2f;
+			if (SidebarItem("QUIT", false, ref y)) Quit();
+			DesktopTheme.Text(versionString, new Vector2(1.6f, 1.2f), 0.42f, RewiredUI.DimText);
+
+			if (activePopup != PopupKind.None) return;
+			if (KeyboardShortcuts.MainMenu_NewProjectShortcutTriggered) StartNewProject();
+			else if (KeyboardShortcuts.MainMenu_OpenProjectShortcutTriggered) BackToMain();
+			else if (KeyboardShortcuts.MainMenu_SettingsShortcutTriggered && activeMenuScreen != MenuScreen.Settings) OpenSettings();
+			else if (KeyboardShortcuts.MainMenu_QuitShortcutTriggered) Quit();
+		}
+
+		static bool SidebarItem(string label, bool current, ref float y)
+		{
+			const float height = 2.9f;
+			ButtonTheme theme = DesktopTheme.Quiet;
+			theme.buttonCols.normal = current ? MobileTheme.CardCol : MobileTheme.BarCol;
+			theme.textCols.normal = current ? Color.white : RewiredUI.SecondaryText;
+			Vector2 topLeft = new(0.8f, y);
+			bool pressed = UI.Button(label, theme, topLeft, new Vector2(SidebarWidth - 1.6f, height), true, false, false, Anchor.TopLeft, true, 1.2f);
+			if (current) UI.DrawRoundedPanel(topLeft + new Vector2(0, -0.6f), new Vector2(0.26f, height - 1.2f), RewiredUI.Gold, Anchor.TopLeft, 0.13f);
+			y -= height + 0.35f;
+			return pressed;
+		}
+
+		// A button while there is something to press, with a line on what the updater is doing.
+		static void DrawUpdateStatus(ref float y)
+		{
+			if (!AppUpdater.Supported) return;
+			string label = AppUpdater.ActionLabel;
+			string status = AppUpdater.StatusText;
+			bool available = AppUpdater.Current == AppUpdater.State.Available;
+
+			if (label != null)
+			{
+				Vector2 size = new(SidebarWidth - 1.6f, 2.4f);
+				ButtonTheme theme = MobileTheme.WithFontScale(available ? DesktopTheme.Primary : DesktopTheme.Quiet, 0.85f);
+				if (UI.Button(label, theme, new Vector2(0.8f, y), size, true, false, false, Anchor.TopLeft)) AppUpdater.RunAction();
+			}
+
+			if (string.IsNullOrEmpty(status)) return;
+			float lineY = y + 1f;
+			List<string> lines = MobileTheme.Wrap(status, SidebarWidth - 3.2f, 0.42f);
+			for (int i = lines.Count - 1; i >= 0; i--, lineY += 1.1f)
+			{
+				DesktopTheme.Text(lines[i], new Vector2(1.6f, lineY), 0.42f, available ? RewiredUI.Gold : RewiredUI.DimText);
+			}
+		}
+
+		// The name of the open screen, at the top of the content.
+		static void DrawScreenTitle(string title, string subtitle)
+		{
+			DesktopTheme.Text(title, new Vector2(ContentLeft, ContentTop - 0.9f), 1.25f, Color.white, Anchor.TextCentreLeft, true);
+			DesktopTheme.Text(subtitle, new Vector2(ContentLeft, ContentTop - 3.2f), 0.52f, RewiredUI.DimText);
+		}
+
+		static void StartNewProject()
+		{
+			RefreshLoadedProjects();
+			activeMenuScreen = MenuScreen.Main;
+			activePopup = PopupKind.NamePopup_NewProject;
+		}
+
+		static void OpenSettings()
+		{
+			EditedAppSettings = Main.ActiveAppSettings;
+			settingsWhenOpened = null;
+			activeMenuScreen = MenuScreen.Settings;
+			OnSettingsMenuOpened();
+		}
+
+		static void OpenKeyBindings()
+		{
+			EditedAppSettings = Main.ActiveAppSettings;
+			shortcutCaptureIndex = -1;
+			activeMenuScreen = MenuScreen.KeyBindings;
 		}
 
 		// The examples that come with Rewired, with a line on what each one is.
@@ -201,108 +242,141 @@ namespace DLS.Graphics
 			("PIX8", "an 8-bit computer with a screen and a 3D cube")
 		};
 
-		const int RecentProjectCount = 5;
+		// ---- Projects ----
 
-		static void DrawMainScreen()
+		static ScrollViewTheme CardScrollTheme
 		{
-			if (activePopup != PopupKind.None) return;
-
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-			const float buttonWidth = 15;
-			const float columnGap = 4;
-			const float cardWidth = 40;
-
-			// The buttons on the left, recent projects and the examples on the right; the two
-			// centred together under the title.
-			float groupLeft = UI.Centre.x - (buttonWidth + columnGap + cardWidth) / 2;
-			Vector2 firstButtonCentre = new(groupLeft + buttonWidth / 2, UI.Centre.y + 6);
-			int buttonIndex = UI.VerticalButtonGroup(menuButtonNames, theme.MainMenuButtonTheme, firstButtonCentre, new Vector2(buttonWidth, 0), false, true, 1);
-			DrawStartCard(new Vector2(groupLeft + buttonWidth + columnGap, firstButtonCentre.y + 1.35f), cardWidth);
-
-			if (buttonIndex == 0 || KeyboardShortcuts.MainMenu_NewProjectShortcutTriggered) // New project
+			get
 			{
-				RefreshLoadedProjects();
-				activePopup = PopupKind.NamePopup_NewProject;
-			}
-			else if (buttonIndex == 1 || KeyboardShortcuts.MainMenu_OpenProjectShortcutTriggered) // Load project
-			{
-				RefreshLoadedProjects();
-				selectedProjectIndex = -1;
-				activeMenuScreen = MenuScreen.LoadProject;
-			}
-			else if (buttonIndex == 2 || KeyboardShortcuts.MainMenu_SettingsShortcutTriggered) // Settings
-			{
-				EditedAppSettings = Main.ActiveAppSettings;
-				activeMenuScreen = MenuScreen.Settings;
-				OnSettingsMenuOpened();
-			}
-			else if (buttonIndex == 3) // About
-			{
-				activeMenuScreen = MenuScreen.About;
-			}
-			else if (buttonIndex == 4 || KeyboardShortcuts.MainMenu_QuitShortcutTriggered) // Quit
-			{
-				Quit();
+				ScrollViewTheme theme = DrawSettings.ActiveUITheme.ScrollTheme;
+				theme.backgroundCol = RewiredUI.Screen;
+				theme.scrollBarColBackground = RewiredUI.Screen;
+				theme.scrollBarColNormal = MobileTheme.LineCol;
+				theme.scrollBarColHover = DrawSettings.ActiveUITheme.ScrollTheme.scrollBarColNormal;
+				theme.scrollBarColInactive = RewiredUI.Screen;
+				theme.scrollBarWidth = 0.6f;
+				theme.padding = 0;
+				return theme;
 			}
 		}
 
-		static void DrawStartCard(Vector2 topLeft, float width)
+		static void DrawProjectsScreen()
 		{
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-			const float rowHeight = 2.5f;
-			const float textPad = 1.2f;
 			if (allProjectDescriptions == null) RefreshLoadedProjects();
+			DrawScreenTitle("PROJECTS", "Click a project to open it.");
 
-			Bounds2D header = RewiredUI.DrawSectionHeader("RECENT PROJECTS", topLeft, width, false);
-			float y = header.Bottom - 0.4f;
+			Vector2 newSize = new(15, 2.9f);
+			Vector2 newPos = new(ContentLeft + ContentWidth - newSize.x, ContentTop);
+			if (DesktopTheme.IconButton("NEW PROJECT", MobileIcon.Plus, DesktopTheme.Primary, newPos, newSize)) StartNewProject();
 
-			int[] recent = Enumerable.Range(0, allProjectDescriptions.Length)
-				.OrderByDescending(i => LastUsed(allProjectDescriptions[i]))
-				.Take(RecentProjectCount)
-				.ToArray();
+			const float listTop = 5.2f;
+			Vector2 size = new(ContentWidth + 1.6f, ContentTop - listTop - 1.5f);
+			UI.DrawScrollView(ID_ProjectsScrollView, new Vector2(ContentLeft, ContentTop - listTop), size, Anchor.TopLeft, CardScrollTheme, projectCardsDrawer);
+		}
 
-			if (recent.Length == 0)
+		// Most recently used first, then the examples that were deleted.
+		static void DrawProjectCards(Vector2 topLeft, float width, bool isLayoutPass)
+		{
+			const int columns = 3;
+			const float gap = 1.3f;
+			const float height = 16f;
+			width -= 1;
+			Vector2 size = new((width - gap * (columns - 1)) / columns, height);
+
+			int index = 0;
+			foreach (int i in projectOrder)
 			{
-				RewiredUI.DrawLabel("No projects yet. Start one with NEW PROJECT, or open an example.", new Vector2(topLeft.x + textPad, y - rowHeight / 2), false, 0.55f, RewiredUI.DimText);
-				y -= rowHeight;
+				if (DrawProjectCard(i, NextPos(), size, isLayoutPass)) return;
 			}
-
-			foreach (int i in recent)
-			{
-				ProjectDescription desc = allProjectDescriptions[i];
-				bool compatible = projectCompatibilities[i].compatible;
-				ButtonTheme rowTheme = theme.ProjectSelectionButton;
-				if (!compatible) rowTheme.textCols.normal.a = 0.5f;
-
-				if (UI.Button(desc.ProjectName, rowTheme, new Vector2(topLeft.x, y), new Vector2(width, rowHeight), compatible, false, false, Anchor.TopLeft, true, textPad))
-				{
-					Main.CreateOrLoadProject(desc.ProjectName, string.Empty);
-					return;
-				}
-
-				Bounds2D row = UI.PrevBounds;
-				UI.DrawText(projectSummaries[i], theme.FontRegular, theme.FontSizeRegular * 0.62f, row.CentreRight + Vector2.left * textPad, Anchor.TextCentreRight, new Color(1, 1, 1, 0.45f));
-				UI.OverridePreviousBounds(row);
-				y -= rowHeight + 0.15f;
-			}
-
-			y -= 1.2f;
-			header = RewiredUI.DrawSectionHeader("EXAMPLES", new Vector2(topLeft.x, y), width, false);
-			y = header.Bottom - 0.4f;
 
 			foreach ((string name, string about) in examples)
 			{
-				if (UI.Button(name, theme.ProjectSelectionButton, new Vector2(topLeft.x, y), new Vector2(width, rowHeight), true, false, false, Anchor.TopLeft, true, textPad))
-				{
-					OpenExample(name);
-					return;
-				}
-
-				Bounds2D row = UI.PrevBounds;
-				UI.DrawText(about, theme.FontRegular, theme.FontSizeRegular * 0.62f, row.CentreRight + Vector2.left * textPad, Anchor.TextCentreRight, new Color(1, 1, 1, 0.45f));
-				UI.OverridePreviousBounds(row);
-				y -= rowHeight + 0.15f;
+				if (allProjectNames.Contains(name)) continue;
+				if (DrawExampleCard(name, about, NextPos(), size, isLayoutPass)) return;
 			}
+
+			Vector2 NextPos()
+			{
+				Vector2 pos = topLeft + new Vector2(index % columns * (size.x + gap), -(index / columns) * (size.y + gap));
+				index++;
+				return pos;
+			}
+		}
+
+		// Returns true once the project is being opened.
+		static bool DrawProjectCard(int i, Vector2 topLeft, Vector2 size, bool isLayoutPass)
+		{
+			ProjectDescription desc = allProjectDescriptions[i];
+			bool compatible = projectCompatibilities[i].compatible;
+			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
+			Bounds2D actions = Bounds2D.CreateFromTopLeftAndSize(bounds.BottomLeft + Vector2.up * 2.6f, new Vector2(size.x, 2.6f));
+			bool hovered = !isLayoutPass && activePopup == PopupKind.None && UI.MouseInsideBounds(bounds);
+			bool overActions = hovered && UI.MouseInsideBounds(actions);
+
+			bool pressed = DrawCard(bounds, desc.ProjectName, compatible, overActions, ProjectThumbnail.Get(desc));
+			const float pad = 1f;
+			float lineY = bounds.Bottom + 1.3f;
+
+			if (hovered)
+			{
+				ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Neutral, 0.72f);
+				string[] labels = { "RENAME", "COPY", "DELETE" };
+				PopupKind[] popups = { PopupKind.NamePopup_RenameProject, PopupKind.NamePopup_DuplicateProject, PopupKind.DeleteConfirmation };
+				const float buttonGap = 0.4f;
+				Vector2 buttonSize = new((size.x - pad * 2 - buttonGap * 2) / 3, 1.7f);
+				for (int b = 0; b < labels.Length; b++)
+				{
+					bool enabled = compatible || popups[b] == PopupKind.DeleteConfirmation;
+					Vector2 pos = new(bounds.Left + pad + b * (buttonSize.x + buttonGap), lineY);
+					if (UI.Button(labels[b], theme, pos, buttonSize, enabled, false, false, Anchor.CentreLeft))
+					{
+						selectedProjectIndex = i;
+						activePopup = popups[b];
+					}
+				}
+			}
+			else
+			{
+				string warning = compatible ? projectWarnings[i] : projectCompatibilities[i].message;
+				bool hasWarning = !string.IsNullOrEmpty(warning);
+				string line = hasWarning ? warning : projectSummaries[i];
+				DesktopTheme.Text(DesktopTheme.Fit(line, size.x - pad * 2, 0.48f), new Vector2(bounds.Left + pad, lineY), 0.48f, hasWarning ? RewiredUI.Gold : RewiredUI.DimText);
+			}
+
+			UI.OverridePreviousBounds(bounds);
+			if (!pressed) return false;
+			Main.CreateOrLoadProject(desc.ProjectName, string.Empty);
+			return true;
+		}
+
+		static bool DrawExampleCard(string name, string about, Vector2 topLeft, Vector2 size, bool isLayoutPass)
+		{
+			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
+			bool pressed = DrawCard(bounds, name, true, false, null);
+			DesktopTheme.Text(DesktopTheme.Fit("Example: " + about, size.x - 2, 0.48f), new Vector2(bounds.Left + 1, bounds.Bottom + 1.3f), 0.48f, RewiredUI.DimText);
+			UI.OverridePreviousBounds(bounds);
+			if (!pressed || isLayoutPass) return false;
+			OpenExample(name);
+			return true;
+		}
+
+		// A card with the project's circuit on top and its name below. Returns whether it was clicked.
+		static bool DrawCard(Bounds2D bounds, string name, bool enabled, bool ignoreInputs, ProjectThumbnail picture)
+		{
+			ButtonTheme theme = DesktopTheme.Quiet;
+			theme.buttonCols = new ButtonTheme.StateCols(MobileTheme.PanelCol, MobileTheme.CardCol, MobileTheme.CardCol, MobileTheme.PanelCol);
+			bool pressed = UI.Button(string.Empty, theme, bounds.TopLeft, bounds.Size, enabled, false, false, Anchor.TopLeft, false, 0, ignoreInputs);
+
+			const float inset = 0.4f;
+			Bounds2D area = new(bounds.BottomLeft + new Vector2(inset, 5f), bounds.TopRight - Vector2.one * inset);
+			UI.DrawRoundedPanel(area.Centre, area.Size, DrawSettings.ActiveTheme.BackgroundCol);
+			if (picture != null) picture.Draw(Bounds2D.Grow(area, -2f), new Color(0.36f, 0.45f, 0.72f));
+			else RewiredLogo.Draw(area.Centre, 5);
+
+			Color nameCol = enabled ? Color.white : RewiredUI.DimText;
+			DesktopTheme.Text(DesktopTheme.Fit(name, bounds.Width - 2, 0.8f, true), new Vector2(bounds.Left + 1, bounds.Bottom + 3.5f), 0.8f, nameCol, Anchor.TextCentreLeft, true);
+			UI.OverridePreviousBounds(bounds);
+			return pressed;
 		}
 
 		static DateTime LastUsed(ProjectDescription desc) => desc.LastSaveTime > desc.CreationTime ? desc.LastSaveTime : desc.CreationTime;
@@ -314,96 +388,7 @@ namespace DLS.Graphics
 			Main.CreateOrLoadProject(name, string.Empty);
 		}
 
-		static void DrawLoadProjectScreen()
-		{
-			const int backButtonIndex = 0;
-			const int deleteButtonIndex = 1;
-			const int duplicateButtonIndex = 2;
-			const int renameButtonIndex = 3;
-			const int openButtonIndex = 4;
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-
-			Vector2 pos = UI.Centre + new Vector2(0, -1);
-			Vector2 size = new(68, 32);
-			Vector2 headerTopLeft = new(pos.x - size.x / 2f, pos.y + size.y / 2f + 3.2f);
-			RewiredUI.DrawSectionHeader("LOAD PROJECT", headerTopLeft, size.x, true);
-
-			UI.DrawScrollView(ID_ProjectsScrollView, pos, size, Anchor.Centre, theme.ScrollTheme, loadProjectScrollViewDrawer);
-			ButtonTheme buttonTheme = DrawSettings.ActiveUITheme.MainMenuButtonTheme;
-
-			bool projectSelected = selectedProjectIndex >= 0 && selectedProjectIndex < allProjectDescriptions.Length;
-			bool compatibleProject = projectSelected && projectCompatibilities[selectedProjectIndex].compatible;
-
-			for (int i = 0; i < openProjectButtonStates.Length; i++)
-			{
-				bool buttonEnabled = activePopup == PopupKind.None && (compatibleProject || i == backButtonIndex || (i == deleteButtonIndex && projectSelected));
-				openProjectButtonStates[i] = buttonEnabled;
-			}
-
-			Vector2 buttonRegionPos = UI.PrevBounds.BottomLeft + Vector2.down * DrawSettings.VerticalButtonSpacing;
-			int buttonIndex = UI.HorizontalButtonGroup(openProjectButtonNames, openProjectButtonStates, buttonTheme, buttonRegionPos, UI.PrevBounds.Width, UILayoutHelper.DefaultSpacing, 0, Anchor.TopLeft);
-
-			if (projectSelected && !compatibleProject)
-			{
-				Vector2 errorMessagePos = UI.PrevBounds.BottomLeft + Vector2.down * (DrawSettings.DefaultButtonSpacing * 2);
-				UI.DrawText(projectCompatibilities[selectedProjectIndex].message, buttonTheme.font, buttonTheme.fontSize, errorMessagePos, Anchor.TopLeft, Color.yellow);
-			}
-			else if (projectSelected && projectWarnings[selectedProjectIndex].Length > 0)
-			{
-				Vector2 warningMessagePos = UI.PrevBounds.BottomLeft + Vector2.down * (DrawSettings.DefaultButtonSpacing * 2);
-				UI.DrawText(projectWarnings[selectedProjectIndex], buttonTheme.font, buttonTheme.fontSize, warningMessagePos, Anchor.TopLeft, Color.yellow);
-			}
-
-			// ---- Handle button input ----
-			if (buttonIndex == backButtonIndex) BackToMain();
-			else if (buttonIndex == deleteButtonIndex) activePopup = PopupKind.DeleteConfirmation;
-			else if (buttonIndex == duplicateButtonIndex) activePopup = PopupKind.NamePopup_DuplicateProject;
-			else if (buttonIndex == renameButtonIndex) activePopup = PopupKind.NamePopup_RenameProject;
-			else if (buttonIndex == openButtonIndex || (compatibleProject && activePopup == PopupKind.None && (openProjectRequested || KeyboardShortcuts.ConfirmShortcutTriggered)))
-			{
-				openProjectRequested = false;
-				Main.CreateOrLoadProject(SelectedProjectName, string.Empty);
-			}
-
-			openProjectRequested = false;
-		}
-
 		static bool ProjectNameValidator(string inputString) => inputString.Length <= 20 && !SaveUtils.NameContainsForbiddenChar(inputString);
-
-		// Each row: the name on the left, its chip count and last save on the right. A double click
-		// opens the project.
-		static void DrawAllProjectsInScrollView(Vector2 topLeft, float width, bool isLayoutPass)
-		{
-			const float spacing = 0;
-			const float textPad = 1.2f;
-			bool enabled = activePopup == PopupKind.None;
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-
-			for (int i = 0; i < allProjectDescriptions.Length; i++)
-			{
-				ProjectDescription desc = allProjectDescriptions[i];
-				bool selected = i == selectedProjectIndex;
-				ButtonTheme buttonTheme = selected ? theme.ProjectSelectionButtonSelected : theme.ProjectSelectionButton;
-				if (!projectCompatibilities[i].compatible) buttonTheme.textCols.normal.a = 0.5f;
-
-				bool pressed = UI.Button(desc.ProjectName, buttonTheme, topLeft, new Vector2(width, 0.6f), enabled, false, true, Anchor.TopLeft, true, textPad);
-				Bounds2D row = UI.PrevBounds;
-				UI.DrawText(projectSummaries[i], theme.FontRegular, theme.FontSizeRegular * 0.72f, row.CentreRight + Vector2.left * textPad, Anchor.TextCentreRight,
-					new Color(1, 1, 1, selected ? 0.75f : 0.45f));
-				UI.OverridePreviousBounds(row);
-
-				if (pressed && !isLayoutPass)
-				{
-					bool doubleClick = selectedProjectIndex == i && Time.unscaledTime - lastProjectClickTime < 0.4f;
-					selectedProjectIndex = i;
-					lastProjectClickTime = Time.unscaledTime;
-					if (doubleClick && projectCompatibilities[i].compatible) openProjectRequested = true;
-				}
-
-				topLeft = UI.PrevBounds.BottomLeft + Vector2.down * spacing;
-			}
-		}
-
 
 		static void RefreshLoadedProjects()
 		{
@@ -412,6 +397,7 @@ namespace DLS.Graphics
 			projectCompatibilities = allProjectDescriptions.Select(d => CanOpenProject(d)).ToArray();
 			projectWarnings = allProjectDescriptions.Select(d => Loader.BuiltinNameConflictMessage(Loader.FindBuiltinNameConflicts(d))).ToArray();
 			projectSummaries = allProjectDescriptions.Select(d => ProjectSummary.Describe(d, DateTime.Now)).ToArray();
+			projectOrder = Enumerable.Range(0, allProjectDescriptions.Length).OrderByDescending(i => LastUsed(allProjectDescriptions[i])).ToArray();
 		}
 
 		static (bool canOpen, string failureReason) CanOpenProject(ProjectDescription projectDescription)
@@ -440,7 +426,6 @@ namespace DLS.Graphics
 			activePopup = PopupKind.None;
 			RefreshLoadedProjects();
 		}
-
 
 		static void OnSettingsMenuOpened()
 		{
@@ -472,180 +457,129 @@ namespace DLS.Graphics
 		static void DrawSettingsScreen()
 		{
 			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
+			WheelSelectorTheme wheel = theme.OptionsWheel;
+			wheel.buttonTheme.fontSize *= 0.78f;
+			const float width = 62;
+			const float right = ContentLeft + width - 1.2f;
+			Vector2 wheelSize = new(19, 2.4f);
+			DrawScreenTitle("SETTINGS", "For all projects. Each project also has its own in PREFS.");
+			float y = ContentTop - 6;
 
-			// Keep enough separation between setting labels and controls, especially
-			// for the longer "Keyboard shortcuts" row.
-			float regionWidth = 38;
-			float labelOriginLeft = UI.Centre.x - regionWidth / 2;
-			float elementOriginRight = UI.Centre.x + regionWidth / 2;
-			Vector2 wheelSize = new(16, 2.5f);
-			Vector2 pos = new(labelOriginLeft, UI.Centre.y + 4);
-			using (UI.BeginBoundsScope(true))
+			y = Section("WINDOW", 3, y);
+			bool resEnabled = EditedAppSettings.fullscreenMode == FullScreenMode.Windowed;
+			Vector2 control = Row("Resolution", resEnabled ? "The size of the window." : "The whole screen. Turn full screen off to choose a size.");
+			int resIndex = UI.WheelSelector(ID_DisplayResolutionWheel, resEnabled ? ResolutionNames : FullScreenResName, control, wheelSize, wheel, Anchor.CentreRight, enabled: resEnabled);
+			EditedAppSettings.ResolutionX = Resolutions[resIndex].x;
+			EditedAppSettings.ResolutionY = Resolutions[resIndex].y;
+
+			control = Row("Full screen", null);
+			EditedAppSettings.fullscreenMode = FullScreenModes[UI.WheelSelector(ID_FullscreenWheel, SettingsWheelFullScreenOptions, control, wheelSize, wheel, Anchor.CentreRight)];
+
+			control = Row("VSync", "No tearing; the picture waits for the screen.");
+			EditedAppSettings.VSyncEnabled = UI.WheelSelector(EditedAppSettings.VSyncEnabled ? 1 : 0, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
+
+			y = Section("PERFORMANCE", 1, y);
+			// An experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser.
+			bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
+			control = Row("Rendering", "GPU keeps the circuit on the graphics card: smoother with big circuits.");
+			int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, control, wheelSize, wheel, Anchor.CentreRight, enabled: gpuAvailable);
+			if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
+
+			y = Section("UPDATES", 1, y);
+			control = Row("Check for updates", "Looks for a newer version when Rewired starts.");
+			EditedAppSettings.DisableUpdateCheck = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 0;
+
+			settingsWhenOpened ??= EditedAppSettings;
+			if (SettingsChanged(EditedAppSettings, settingsWhenOpened.Value))
 			{
-				Draw.ID backgroundPanelID = UI.ReservePanel();
-				Bounds2D settingsHeader = RewiredUI.DrawSectionHeader("SETTINGS", new Vector2(labelOriginLeft, pos.y + 6f), regionWidth, true);
-
-				// -- Resolution --
-				bool resEnabled = EditedAppSettings.fullscreenMode == FullScreenMode.Windowed;
-				UI.DrawText("Resolution", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				string[] resNames = resEnabled ? ResolutionNames : FullScreenResName;
-				int resIndex = UI.WheelSelector(ID_DisplayResolutionWheel, resNames, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight, enabled: resEnabled);
-				EditedAppSettings.ResolutionX = Resolutions[resIndex].x;
-				EditedAppSettings.ResolutionY = Resolutions[resIndex].y;
-
-				// -- Full screen --
-				pos += Vector2.down * 4;
-				UI.DrawText("Fullscreen", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				int fullScreenSettingIndex = UI.WheelSelector(ID_FullscreenWheel, SettingsWheelFullScreenOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
-				EditedAppSettings.fullscreenMode = FullScreenModes[fullScreenSettingIndex];
-				pos += Vector2.down * 4;
-
-				// -- Vsync --
-				UI.DrawText("VSync", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				int vsyncSetting = UI.WheelSelector(EditedAppSettings.VSyncEnabled ? 1 : 0, SettingsWheelVSyncOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
-				EditedAppSettings.VSyncEnabled = vsyncSetting == 1;
-
-				// -- Rendering (experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser) --
-				pos += Vector2.down * 4;
-				bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
-				UI.DrawText("Rendering", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight, enabled: gpuAvailable);
-				if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
-
-				// -- Updates --
-				pos += Vector2.down * 4;
-				UI.DrawText("Check for updates at start", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				int updateSetting = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, new Vector2(elementOriginRight, pos.y), wheelSize, theme.OptionsWheel, Anchor.CentreRight);
-				EditedAppSettings.DisableUpdateCheck = updateSetting == 0;
-
-				// -- Key bindings --
-				pos += Vector2.down * 4;
-				UI.DrawText("Keyboard shortcuts", theme.FontRegular, theme.FontSizeRegular, pos, Anchor.CentreLeft, Color.white);
-				Vector2 keyBindingsButtonSize = new(14, wheelSize.y);
-				if (UI.Button("KEYBINDINGS", theme.MainMenuButtonTheme, new Vector2(elementOriginRight, pos.y), keyBindingsButtonSize, true, false, false, Anchor.CentreRight))
+				Vector2 buttonSize = new(11, 2.7f);
+				Vector2 pos = new(ContentLeft + width - buttonSize.x, y - 0.3f);
+				if (UI.Button("APPLY", DesktopTheme.Primary, pos, buttonSize, true, false, false, Anchor.TopLeft))
 				{
-					shortcutCaptureIndex = -1;
-					activeMenuScreen = MenuScreen.KeyBindings;
+					Main.SaveAndApplyAppSettings(EditedAppSettings);
+					settingsWhenOpened = EditedAppSettings;
 				}
 
-				// Background panel
-				UI.ModifyPanel(backgroundPanelID, UI.GetCurrentBoundsScope().Centre, UI.GetCurrentBoundsScope().Size + Vector2.one * 3, RewiredUI.SurfaceRaised);
+				pos.x -= buttonSize.x + 0.6f;
+				if (UI.Button("DISCARD", DesktopTheme.Neutral, pos, buttonSize, true, false, false, Anchor.TopLeft)) OpenSettings();
 			}
 
-			Vector2 buttonPos = UI.PrevBounds.BottomLeft + Vector2.down * DrawSettings.VerticalButtonSpacing;
-			settingsButtonGroupStates[0] = true;
-			settingsButtonGroupStates[1] = true;
-
-			int buttonIndex = UI.HorizontalButtonGroup(settingsButtonGroupNames, settingsButtonGroupStates, theme.MainMenuButtonTheme, buttonPos, UI.PrevBounds.Width, UILayoutHelper.DefaultSpacing, 0, Anchor.TopLeft);
-
-			if (buttonIndex == 0)
+			// A card with room for a number of rows; returns where the next section starts.
+			float Section(string title, int rows, float top)
 			{
-				BackToMain();
+				const float titleHeight = 2.6f;
+				float height = titleHeight + rows * RowHeight + 0.6f;
+				UI.DrawRoundedPanel(new Vector2(ContentLeft, top), new Vector2(width, height), MobileTheme.PanelCol, Anchor.TopLeft, 0.45f);
+				DesktopTheme.Text(title, new Vector2(ContentLeft + 1.2f, top - titleHeight / 2 - 0.1f), 0.5f, RewiredUI.Gold, Anchor.TextCentreLeft, true);
+				rowTop = top - titleHeight;
+				return top - height - 1.2f;
 			}
-			else if (buttonIndex == 1)
+
+			// The next row of the section: its name and a line on what it does. Returns the right
+			// edge for its control.
+			Vector2 Row(string label, string about)
 			{
-				Main.SaveAndApplyAppSettings(EditedAppSettings);
+				float centreY = rowTop - RowHeight / 2;
+				bool hasAbout = !string.IsNullOrEmpty(about);
+				DesktopTheme.Text(label, new Vector2(ContentLeft + 1.2f, centreY + (hasAbout ? 0.62f : 0)), 0.74f, Color.white);
+				if (hasAbout) DesktopTheme.Text(about, new Vector2(ContentLeft + 1.2f, centreY - 0.75f), 0.48f, RewiredUI.DimText);
+				rowTop -= RowHeight;
+				return new Vector2(right, centreY);
 			}
 		}
 
+		const float RowHeight = 3.7f;
+		static float rowTop; // of the next row in the settings
+
+		static bool SettingsChanged(AppSettings a, AppSettings b) =>
+			a.ResolutionX != b.ResolutionX || a.ResolutionY != b.ResolutionY || a.fullscreenMode != b.fullscreenMode || a.VSyncEnabled != b.VSyncEnabled ||
+			a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
+
 		static void DrawKeyBindingsScreen()
 		{
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
+			DrawScreenTitle("SHORTCUTS", "Click a shortcut, then press the new keys. Backspace clears it.");
 
-			RewiredUI.DrawSectionHeader("KEYBINDINGS", UI.CentreTop + new Vector2(-36f, -3.5f), 72f, true);
-			UI.DrawText(
-				"Click a binding, then press a key combination. Backspace/Delete clears it.",
-				theme.FontRegular,
-				theme.FontSizeRegular * 0.72f,
-				UI.CentreTop + Vector2.down * 8,
-				Anchor.Centre,
-				new Color(1, 1, 1, 0.62f));
-
-			Vector2 scrollSize = new(72, 37);
-			Vector2 scrollPos = UI.Centre + Vector2.up * 1.5f;
-			UI.DrawScrollView(
-				ID_KeyBindingsScrollView,
-				scrollPos,
-				scrollSize,
-				Anchor.Centre,
-				theme.ScrollTheme,
-				keyBindingsScrollViewDrawer);
-
-			Vector2 buttonPos = UI.PrevBounds.BottomLeft + Vector2.down * DrawSettings.VerticalButtonSpacing;
-			string[] buttonNames = { "BACK", "RESET DEFAULTS" };
-			int buttonIndex = UI.HorizontalButtonGroup(
-				buttonNames,
-				theme.MainMenuButtonTheme,
-				buttonPos,
-				UI.PrevBounds.Width,
-				UILayoutHelper.DefaultSpacing,
-				0,
-				Anchor.TopLeft);
-
-			if (buttonIndex == 0)
-			{
-				shortcutCaptureIndex = -1;
-				activeMenuScreen = MenuScreen.Settings;
-			}
-			else if (buttonIndex == 1)
+			Vector2 resetSize = new(15, 2.9f);
+			if (UI.Button("RESET ALL", DesktopTheme.Neutral, new Vector2(ContentLeft + ContentWidth - resetSize.x, ContentTop), resetSize, true, false, false, Anchor.TopLeft))
 			{
 				EditedAppSettings.ResetKeyBindings();
 				shortcutCaptureIndex = -1;
+				SaveKeyBindings();
 			}
 
-			UI.DrawText(
-				"Changes are stored when you press APPLY in Settings.",
-				theme.FontRegular,
-				theme.FontSizeRegular * 0.66f,
-				UI.CentreBottom + Vector2.up * 2.4f,
-				Anchor.Centre,
-				new Color(1, 1, 1, 0.5f));
+			const float listTop = 5.2f;
+			Vector2 size = new(ContentWidth + 1.6f, ContentTop - listTop - 1.5f);
+			UI.DrawScrollView(ID_KeyBindingsScrollView, new Vector2(ContentLeft, ContentTop - listTop), size, Anchor.TopLeft, CardScrollTheme, keyBindingsScrollViewDrawer);
 
 			if (shortcutCaptureIndex >= 0) CaptureShortcutInput();
 		}
 
+		static void SaveKeyBindings()
+		{
+			AppSettings settings = Main.ActiveAppSettings;
+			settings.KeyBindings = EditedAppSettings.KeyBindings;
+			Main.SaveAppSettings(settings);
+		}
+
 		static void DrawKeyBindingsScrollView(Vector2 topLeft, float width, bool isLayoutPass)
 		{
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-			const float rowHeight = 3.3f;
-			const float rowSpacing = 0.45f;
-			const float horizontalPad = 0.8f;
-			const float bindingWidth = 23f;
+			const float rowHeight = 2.6f;
+			const float rowSpacing = 0.3f;
+			const float horizontalPad = 1.2f;
+			const float bindingWidth = 20f;
+			width -= 1;
 
 			for (int i = 0; i < configurableShortcutActions.Length; i++)
 			{
 				ShortcutAction action = configurableShortcutActions[i];
-				Color rowCol = i % 2 == 0 ? ColHelper.MakeCol255(38) : ColHelper.MakeCol255(43);
-				UI.DrawPanel(topLeft, new Vector2(width, rowHeight), RewiredUI.Surface, Anchor.TopLeft);
+				UI.DrawRoundedPanel(topLeft, new Vector2(width, rowHeight), MobileTheme.PanelCol, Anchor.TopLeft);
 				Bounds2D rowBounds = UI.PrevBounds;
+				DesktopTheme.Text(KeyboardShortcuts.GetActionDisplayName(action), rowBounds.CentreLeft + Vector2.right * horizontalPad, 0.68f, Color.white);
 
-				UI.DrawText(
-					KeyboardShortcuts.GetActionDisplayName(action),
-					theme.FontRegular,
-					theme.FontSizeRegular * 0.78f,
-					rowBounds.CentreLeft + Vector2.right * horizontalPad,
-					Anchor.TextCentreLeft,
-					Color.white);
-
-				string bindingText = shortcutCaptureIndex == i
-					? "PRESS KEYS..."
-					: EditedAppSettings.GetBinding(action).ToDisplayString();
-
-				ButtonTheme bindingTheme = theme.MainMenuButtonTheme;
-				if (shortcutCaptureIndex == i)
-				{
-					bindingTheme.buttonCols.normal = bindingTheme.buttonCols.hover;
-				}
-
-				if (UI.Button(
-					bindingText,
-					bindingTheme,
-					rowBounds.CentreRight - Vector2.right * horizontalPad,
-					new Vector2(bindingWidth, 2.35f),
-					true,
-					false,
-					false,
-					Anchor.CentreRight))
+				bool capturing = shortcutCaptureIndex == i;
+				string bindingText = capturing ? "PRESS KEYS..." : EditedAppSettings.GetBinding(action).ToDisplayString();
+				ButtonTheme bindingTheme = MobileTheme.WithFontScale(DesktopTheme.Toggle(capturing), 0.9f);
+				if (UI.Button(bindingText, bindingTheme, rowBounds.CentreRight + Vector2.left * 0.3f, new Vector2(bindingWidth, 2f), true, false, false, Anchor.CentreRight))
 				{
 					shortcutCaptureIndex = i;
 				}
@@ -663,6 +597,7 @@ namespace DLS.Graphics
 			if (InputHelper.IsKeyDownThisFrame(KeyCode.Backspace) || InputHelper.IsKeyDownThisFrame(KeyCode.Delete))
 			{
 				EditedAppSettings.SetBinding(action, new ShortcutBinding(action, KeyCode.None));
+				SaveKeyBindings();
 				shortcutCaptureIndex = -1;
 				return;
 			}
@@ -680,6 +615,7 @@ namespace DLS.Graphics
 					InputHelper.AltIsHeld);
 
 				EditedAppSettings.SetBinding(action, binding);
+				SaveKeyBindings();
 				shortcutCaptureIndex = -1;
 				return;
 			}
@@ -772,7 +708,7 @@ namespace DLS.Graphics
 				if (kind is PopupKind.NamePopup_DuplicateProject) Saver.DuplicateProject(SelectedProjectName, name);
 
 				RefreshLoadedProjects();
-				selectedProjectIndex = 0; // the modified project will now be at top of list
+				selectedProjectIndex = -1;
 				UI.GetScrollbarState(ID_ProjectsScrollView).scrollY = 0; // scroll to top so selection is visible
 			}
 			else if (kind is PopupKind.NamePopup_NewProject)
@@ -793,12 +729,12 @@ namespace DLS.Graphics
 				Draw.ID panelID = UI.ReservePanel();
 				const float deleteWidth = 42f;
 				RewiredUI.DrawSectionHeader("DELETE PROJECT", UI.Centre + new Vector2(-deleteWidth / 2f, 6.2f), deleteWidth, true);
-				UI.DrawText("Are you sure you want to delete this project?", theme.FontRegular, theme.FontSizeRegular * 0.82f, UI.Centre, Anchor.Centre, Color.yellow);
+				UI.DrawText($"Delete {SelectedProjectName}?", theme.FontRegular, theme.FontSizeRegular * 0.82f, UI.Centre, Anchor.Centre, Color.yellow);
 
 				Vector2 buttonRegionTopLeft = UI.PrevBounds.BottomLeft + Vector2.down * DrawSettings.VerticalButtonSpacing;
 				float buttonRegionWidth = UI.PrevBounds.Width;
 				int buttonIndex = UI.HorizontalButtonGroup(new[] { "CANCEL", "DELETE" }, theme.MainMenuButtonTheme, buttonRegionTopLeft, buttonRegionWidth, DrawSettings.HorizontalButtonSpacing, 0, Anchor.TopLeft);
-				UI.ModifyPanel(panelID, UI.GetCurrentBoundsScope().Centre, UI.GetCurrentBoundsScope().Size + Vector2.one * 2, ColHelper.MakeCol255(37, 37, 43));
+				UI.ModifyPanel(panelID, UI.GetCurrentBoundsScope().Centre, UI.GetCurrentBoundsScope().Size + Vector2.one * 2, RewiredUI.SurfaceRaised);
 
 				if (buttonIndex == 0) // Cancel
 				{
@@ -816,111 +752,27 @@ namespace DLS.Graphics
 
 		static void DrawAboutScreen()
 		{
-			DrawSettings.UIThemeDLS uiTheme = DrawSettings.ActiveUITheme;
-			ButtonTheme buttonTheme = uiTheme.MainMenuButtonTheme;
-			Color secondaryTextCol = new(1, 1, 1, 0.65f);
+			DrawScreenTitle("ABOUT", $"Rewired {Main.RewiredVersion}, {Main.RewiredLastUpdatedString}");
 
-			Vector2 panelCentre = UI.Centre + Vector2.up * 1;
-			Vector2 panelSize = new(76, 36);
-			UI.DrawPanel(panelCentre, panelSize, RewiredUI.SurfaceRaised, Anchor.Centre);
-			RewiredUI.DrawFrame(UI.PrevBounds);
-
-			Vector2 pos = panelCentre + new Vector2(0, 13);
-			UI.DrawText("REWIRED", FontType.Born2bSporty, 8f, pos, Anchor.Centre, Color.white);
-
-			pos += Vector2.down * 5;
-			UI.DrawText("Independent digital logic simulator", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, Color.white);
-			pos += Vector2.down * 3;
-			UI.DrawText($"Version {Main.RewiredVersion} ({Main.RewiredLastUpdatedString})", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, new Color(1, 1, 1, 0.7f));
-
-			pos += Vector2.down * 4.5f;
-			UI.DrawText("Rewired project and simulation engine: @patyczak232323", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, Color.white);
-			pos += Vector2.down * 3;
-			UI.DrawText("Based on Digital Logic Sim by Sebastian Lague", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, Color.white);
-
-			pos += Vector2.down * 4;
-			UI.DrawText("Original editor, project format and UI foundation retained", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, secondaryTextCol);
-			pos += Vector2.down * 2.2f;
-			UI.DrawText("under the MIT License.", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, secondaryTextCol);
-
-			pos += Vector2.down * 4;
-			UI.DrawText("Rewired uses its own simulation semantics;", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, secondaryTextCol);
-			pos += Vector2.down * 2.2f;
-			UI.DrawText("exact DLS behaviour is not guaranteed.", uiTheme.FontRegular, uiTheme.FontSizeRegular, pos, Anchor.Centre, secondaryTextCol);
-
-			if (UI.Button("BACK", buttonTheme, UI.CentreBottom + Vector2.up * 8, new Vector2(15, 0), true, true, true))
+			string[] lines =
 			{
-				BackToMain();
-			}
-		}
+				"A digital logic simulator: start with NAND gates and build up to a computer.",
+				"",
+				"Rewired and its simulation engine: @patyczak232323",
+				"Based on Digital Logic Sim by Sebastian Lague. The original editor, project",
+				"format and UI foundation are kept under the MIT License.",
+				"",
+				"Rewired simulates in its own way: the same circuit always does the same",
+				"thing, but not always exactly what it does in Digital Logic Sim."
+			};
 
-		static void DrawVersionInfo()
-		{
-			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-			UI.DrawPanel(UI.BottomLeft, new Vector2(UI.Width, 4), RewiredUI.SurfaceRaised, Anchor.BottomLeft);
-
-			const float pad = 1;
-			const float gap = 2;
-			Color col = new(1, 1, 1, 0.5f);
-			Bounds2D bar = UI.PrevBounds;
-			float fontSize = theme.FontSizeRegular;
-
-			// The update status sits between the author (left) and the version (right). On a narrow
-			// window the parts would overlap, so the status text goes first, then the author.
-			float authorWidth = UI.CalculateTextSize(authorString, fontSize, theme.FontRegular).x;
-			float versionWidth = UI.CalculateTextSize(versionString, fontSize, theme.FontRegular).x;
-			float versionLeft = bar.Right - pad - versionWidth;
-
-			bool hasUpdater = AppUpdater.Supported;
-			string label = hasUpdater ? AppUpdater.ActionLabel : null;
-			string status = hasUpdater ? AppUpdater.StatusText ?? string.Empty : string.Empty;
-			ButtonTheme buttonTheme = theme.MainMenuButtonTheme;
-			const float buttonStatusGap = 1;
-			float buttonWidth = label == null ? 0 : ButtonWidth(label, buttonTheme);
-			float statusWidth = status.Length == 0 ? 0 : UI.CalculateTextSize(status, fontSize, theme.FontRegular).x;
-
-			bool showAuthor = true;
-			bool showStatus = statusWidth > 0;
-			float GroupWidth() => buttonWidth + (showStatus ? statusWidth + (buttonWidth > 0 ? buttonStatusGap : 0) : 0);
-			float FreeLeft() => showAuthor ? bar.Left + pad + authorWidth + gap : bar.Left + pad;
-			float FreeWidth() => versionLeft - gap - FreeLeft();
-
-			if (hasUpdater)
+			const float lineHeight = 1.7f;
+			Vector2 topLeft = new(ContentLeft, ContentTop - 6);
+			UI.DrawRoundedPanel(topLeft, new Vector2(62, lines.Length * lineHeight + 2.4f), MobileTheme.PanelCol, Anchor.TopLeft, 0.45f);
+			for (int i = 0; i < lines.Length; i++)
 			{
-				if (GroupWidth() > FreeWidth() && buttonWidth > 0) showStatus = false;
-				if (GroupWidth() > FreeWidth()) showAuthor = false;
+				DesktopTheme.Text(lines[i], topLeft + new Vector2(1.6f, -2f - i * lineHeight), 0.62f, i == 0 ? Color.white : RewiredUI.SecondaryText);
 			}
-
-			if (showAuthor) UI.DrawText(authorString, theme.FontRegular, fontSize, bar.CentreLeft + Vector2.right * pad, Anchor.TextCentreLeft, col);
-			UI.DrawText(versionString, theme.FontRegular, fontSize, bar.CentreRight + Vector2.left * pad, Anchor.TextCentreRight, col);
-			if (!hasUpdater || GroupWidth() <= 0) return;
-
-			// Centre the group on the bar when it fits there, otherwise in the free space
-			float groupWidth = GroupWidth();
-			float groupLeft = bar.Centre.x - groupWidth / 2;
-			groupLeft = Mathf.Clamp(groupLeft, FreeLeft(), Mathf.Max(FreeLeft(), versionLeft - gap - groupWidth));
-			float y = bar.Centre.y;
-
-			bool available = AppUpdater.Current == AppUpdater.State.Available;
-			Color statusCol = available ? RewiredUI.Accent : new Color(1, 1, 1, 0.5f);
-			if (showStatus)
-			{
-				UI.DrawText(status, theme.FontRegular, fontSize, new Vector2(groupLeft, y), Anchor.TextCentreLeft, statusCol);
-				groupLeft += statusWidth + (buttonWidth > 0 ? buttonStatusGap : 0);
-			}
-
-			if (label != null && UI.Button(label, buttonTheme, new Vector2(groupLeft, y), new Vector2(0, 3f), true, true, false, Anchor.CentreLeft))
-			{
-				AppUpdater.RunAction();
-			}
-		}
-
-		// Width of a button sized to its text, as UI.Button computes it
-		static float ButtonWidth(string text, ButtonTheme buttonTheme)
-		{
-			float textWidth = UI.CalculateTextSize(text, buttonTheme.fontSize, buttonTheme.font).x;
-			float lineHeight = UI.CalculateTextSize("M", buttonTheme.fontSize, buttonTheme.font).y;
-			return textWidth + lineHeight * buttonTheme.paddingScale.x;
 		}
 
 		static string ResolutionToString(Vector2Int r) => $"{r.x} x {r.y}";
@@ -933,7 +785,6 @@ namespace DLS.Graphics
 		enum MenuScreen
 		{
 			Main,
-			LoadProject,
 			Settings,
 			KeyBindings,
 			About

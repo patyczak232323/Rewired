@@ -185,6 +185,40 @@ namespace DLS.Graphics
 			}
 		}
 
+		static string speedNow = string.Empty;
+		static float speedNowTime = -1;
+
+		// At the right end of the bar: whether the simulation runs and how fast. Clicking it opens
+		// the preferences, where the speed is set. Returns its left edge.
+		static float DrawSimulationStatus(Project project, bool inOtherMenu)
+		{
+			if (speedNowTime < 0 || Time.unscaledTime - speedNowTime > 0.5f || Time.unscaledTime < speedNowTime)
+			{
+				speedNow = SimulationSpeed.FormatHz(SimulationSpeed.ClockHz(project.simAvgTicksPerSec, project.stepsPerClockTransition));
+				speedNowTime = Time.unscaledTime;
+			}
+
+			string target = SimulationSpeed.FormatTarget(project.targetTicksPerSecond, project.stepsPerClockTransition);
+			string text = project.simPaused ? "PAUSED" : $"{speedNow} Hz";
+			string detail = project.simPaused ? string.Empty : $"of {target}";
+			Color col = project.simPaused ? RewiredUI.PausedText : RewiredUI.RunningText;
+
+			const float scale = 0.56f;
+			const float detailScale = 0.46f;
+			// Room for a few more digits, so the bar does not move with every reading.
+			float width = Mathf.Max(13, 3.4f + DesktopTheme.TextWidth(text, scale, true) + (detail.Length > 0 ? 0.7f + DesktopTheme.TextWidth(detail, detailScale) : 0));
+			Vector2 topLeft = new(UI.Width - 0.4f - width, barHeight - padY);
+			if (DesktopTheme.Button(string.Empty, DesktopTheme.Quiet, topLeft, new Vector2(width, buttonHeight), !inOtherMenu)) OpenPreferencesMenu();
+			Bounds2D bounds = UI.PrevBounds;
+
+			UI.DrawCircle(bounds.CentreLeft + Vector2.right * 1.2f, 0.32f, col);
+			DesktopTheme.Text(text, bounds.CentreLeft + Vector2.right * 2.2f, scale, Color.white, Anchor.TextCentreLeft, true);
+			if (detail.Length > 0) DesktopTheme.Text(detail, bounds.CentreRight + Vector2.left * 0.9f, detailScale, RewiredUI.DimText, Anchor.TextCentreRight);
+			UI.OverridePreviousBounds(bounds);
+			DesktopTheme.Hint("Clock speed now, of the speed set", Project.ActiveProject == null ? null : KeyboardShortcuts.GetBindingDisplayString(ShortcutAction.Preferences));
+			return topLeft.x;
+		}
+
 		static string GetMenuShortcutText(int buttonIndex)
 		{
 			return buttonIndex switch
@@ -226,7 +260,7 @@ namespace DLS.Graphics
 			const float labelScale = 0.42f;
 			DesktopTheme.Text(label, new Vector2(1f, barHeight / 2), labelScale, RewiredUI.DimText, Anchor.TextCentreLeft, true);
 			float chipsLeft = 1f + DesktopTheme.TextWidth(label, labelScale, true) + 0.8f;
-			float statusLeft = UI.Width - buttonSpacing;
+			float statusLeft = DrawSimulationStatus(project, inOtherMenu) - buttonSpacing;
 			ButtonTheme buttonTheme = ChipTheme;
 
 			using (UI.CreateMaskScopeMinMax(new Vector2(chipsLeft, 0), new Vector2(statusLeft, barHeight)))

@@ -145,7 +145,7 @@ namespace DLS.Graphics
 				AddSpacing();
 				// Draw current simulation speed
 				Vector2 tickLabelRight = MenuHelper.DrawLabelSectionOfLabelInputPair(labelPosCurr, entrySize, "Clock speed now (Hz)", labelCol * 0.75f, true);
-				UI.DrawPanel(tickLabelRight, settingFieldSize, new Color(0.18f, 0.18f, 0.18f), Anchor.CentreRight);
+				UI.DrawPanel(tickLabelRight, settingFieldSize, RewiredUI.Surface, Anchor.CentreRight);
 				UI.DrawText(currentSimSpeedString, theme.FontBold, theme.FontSizeRegular, tickLabelRight + new Vector2(inputTextPad - settingFieldSize.x, 0), Anchor.TextCentreLeft, currentSimSpeedStringColour);
 
 				// Draw cancel/confirm buttons
@@ -282,7 +282,7 @@ namespace DLS.Graphics
 				"Clock now (Hz)",
 				labelCol * 0.75f,
 				true);
-			UI.DrawPanel(currentRight, new Vector2(fieldWidth, mobileEntrySize.y), new Color(0.18f, 0.18f, 0.18f), Anchor.CentreRight);
+			UI.DrawPanel(currentRight, new Vector2(fieldWidth, mobileEntrySize.y), RewiredUI.Surface, Anchor.CentreRight);
 			UI.DrawText(
 				currentSimSpeedString,
 				theme.FontBold,

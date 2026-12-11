@@ -148,6 +148,26 @@ namespace Seb.Vis
 			AddShape(data);
 		}
 
+		// A quad with rounded corners. The corners are separate shapes that overlap the rest, so a
+		// see-through quad is drawn with square corners.
+		public static void RoundedQuad(Vector2 centre, Vector2 size, float radius, Color col)
+		{
+			radius = Mathf.Min(radius, Mathf.Min(size.x, size.y) / 2);
+			if (radius <= 0 || col.a < 1)
+			{
+				Quad(centre, size, col);
+				return;
+			}
+
+			Quad(centre, new Vector2(size.x - radius * 2, size.y), col);
+			Quad(centre, new Vector2(size.x, size.y - radius * 2), col);
+			Vector2 corner = size / 2 - Vector2.one * radius;
+			Point(centre + corner, radius, col);
+			Point(centre - corner, radius, col);
+			Point(centre + new Vector2(corner.x, -corner.y), radius, col);
+			Point(centre + new Vector2(-corner.x, corner.y), radius, col);
+		}
+
 		public static void Line(Vector2 a, Vector2 b, float thickness, Color col, float t = 1)
 		{
 			if (thickness == 0 || t == 0 || a == b || col.a == 0) return;
