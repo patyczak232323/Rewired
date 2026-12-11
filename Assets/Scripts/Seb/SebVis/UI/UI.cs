@@ -897,9 +897,12 @@ namespace Seb.Vis.UI
 				bool mouseOver = mouseInsideMask && PointerInTouchableBounds(ss.centre, ss.size, expandTouchTarget);
 				bool mouseIsDown = InputHelper.IsMouseHeld(MouseButton.Left);
 
+				bool hasKeyboardFocus = enabled && !ignoreInputs && TakeKeyboardFocus(ss.centre);
+				if (hasKeyboardFocus && KeyboardPressed()) buttonPressedThisFrame = true;
+
 				if (mouseOver && enabled)
 				{
-					buttonPressedThisFrame = TouchScrolling && insideScrollContent
+					buttonPressedThisFrame |= TouchScrolling && insideScrollContent
 						? IsTouchTap(ss.centre, expandTouchTarget ? MobileInputBridge.ExpandTouchHitSize(ss.size) : ss.size)
 						: InputHelper.IsMouseDownThisFrame(MouseButton.Left);
 				}
@@ -915,11 +918,69 @@ namespace Seb.Vis.UI
 					Vector2 textPos = leftAlignText ? ss.centre + Vector2.right * (-ss.size.x / 2 + textOffsetX * scale) : ss.centre + Vector2.right * (textOffsetX * scale);
 					Draw.Text(theme.font, text, fontSize_ss, textPos, textAnchor, textCol);
 				}
+
+				if (hasKeyboardFocus) DrawKeyboardFocus(centre, size);
 			}
 
 			// Update layout and return
 			OnFinishedDrawingUIElement(centre, size);
 			return buttonPressedThisFrame;
+		}
+
+		// ---- Keyboard navigation ----
+		// Tab and the up and down arrows move a focus over the buttons of the frame, in the order
+		// they are drawn; Enter presses the one that has it. A mouse press takes the focus away.
+
+		static bool keyboardNavigation;
+		static int focusedButton = -1;
+		static int buttonsThisFrame;
+
+		public static bool HasKeyboardFocus => focusedButton >= 0;
+
+		// Call once a frame before drawing. Arrow keys are left alone where they mean something else.
+		public static void UpdateKeyboardNavigation(bool allowed, bool arrows)
+		{
+			int count = buttonsThisFrame;
+			buttonsThisFrame = 0;
+			keyboardNavigation = allowed;
+			if (!allowed || count == 0 || InputHelper.IsMouseDownThisFrame(MouseButton.Left))
+			{
+				focusedButton = -1;
+				return;
+			}
+
+			int step = 0;
+			if (InputHelper.IsKeyDownThisFrame(KeyCode.Tab)) step = InputHelper.ShiftIsHeld ? -1 : 1;
+			else if (arrows && InputHelper.IsKeyDownThisFrame(KeyCode.DownArrow)) step = 1;
+			else if (arrows && InputHelper.IsKeyDownThisFrame(KeyCode.UpArrow)) step = -1;
+			if (step == 0)
+			{
+				if (focusedButton >= count) focusedButton = count - 1;
+				return;
+			}
+
+			focusedButton = focusedButton < 0 ? (step > 0 ? 0 : count - 1) : (focusedButton + step + count) % count;
+		}
+
+		// Counts a button that can be pressed; true if it has the focus.
+		static bool TakeKeyboardFocus(Vector2 centre_ss)
+		{
+			if (!keyboardNavigation || !Draw.IsPointInsideActiveMask(centre_ss)) return false;
+			return buttonsThisFrame++ == focusedButton;
+		}
+
+		static bool KeyboardPressed() => InputHelper.IsKeyDownThisFrame(KeyCode.Return) || InputHelper.IsKeyDownThisFrame(KeyCode.KeypadEnter);
+
+		static void DrawKeyboardFocus(Vector2 centre, Vector2 size)
+		{
+			Color col = new(1f, 0.79f, 0.28f);
+			Vector2 half = size / 2 + Vector2.one * 0.12f;
+			const float width = 0.16f;
+			Vector2 a = centre - half, b = centre + half;
+			DrawLine(a, new Vector2(a.x, b.y), width, col);
+			DrawLine(new Vector2(a.x, b.y), b, width, col);
+			DrawLine(b, new Vector2(b.x, a.y), width, col);
+			DrawLine(new Vector2(b.x, a.y), a, width, col);
 		}
 
 		public static bool MouseInsideBounds(Bounds2D uiBounds)
@@ -1083,8 +1144,6 @@ namespace Seb.Vis.UI
 			OnFinishedDrawingUIElement(centre, boxSize);
 		}
 
-		// Box that displays one of multiple supplied string values. Buttons on either side allow for moving between the options.
-		// Returns the index of the currently displayed element.
 		public static int WheelSelector(UIHandle id, Span<string> elements, Vector2 pos, Vector2 size, WheelSelectorTheme theme, Anchor anchor = Anchor.Centre, bool allowWrapAround = true, bool enabled = true)
 		{
 			WheelSelectorState state = GetOrCreateState(id, wheelSelectorStates);
@@ -1092,43 +1151,100 @@ namespace Seb.Vis.UI
 			return state.index;
 		}
 
-		// Box that displays one of multiple supplied string values. Buttons on either side allow for moving between the options.
-		// Returns the index of the currently displayed element.
+		// Lets one of several values be chosen; returns the index of the chosen one. Off and on are
+		// a switch; a few values that fit stand side by side, all in view; a longer list shows one
+		// at a time with arrows either side of it.
 		public static int WheelSelector(int elementIndex, Span<string> elements, Vector2 pos, Vector2 size, WheelSelectorTheme theme, Anchor anchor = Anchor.Centre, bool allowWrapAround = true, bool enabled = true)
 		{
 			Vector2 centre = CalculateCentre(pos, size, anchor);
 
 			if (IsRendering)
 			{
-				float buttonWidth = theme.buttonTheme.fontSize * 1.5f;
-				Vector2 buttonSize = new(buttonWidth, size.y);
-				Vector2 backgroundPanelSize = new(size.x - buttonWidth * 2, size.y);
-
-				// Draw background panel
-				DrawRoundedPanel(centre, size, theme.backgroundCol);
-
-				// Draw text
-				using (CreateMaskScope(Bounds2D.CreateFromCentreAndSize(centre, backgroundPanelSize)))
-				{
-					DrawText(elements[elementIndex], theme.buttonTheme.font, theme.buttonTheme.fontSize, centre, Anchor.TextFirstLineCentre, enabled ? theme.textCol : theme.inactiveTextCol);
-				}
-
-				// Draw left/right buttons
-				bool enabledLeft = (elementIndex > 0 || allowWrapAround) && enabled;
-				bool enabledRight = (elementIndex < elements.Length - 1 || allowWrapAround) && enabled;
-				Vector2 leftEdge = centre - new Vector2(size.x / 2, 0);
-				Vector2 rightEdge = centre + new Vector2(size.x / 2, 0);
-
-				int delta = 0;
-				if (Button("<", theme.buttonTheme, leftEdge, buttonSize, enabledLeft, false, false, Anchor.CentreLeft)) delta--;
-				if (Button(">", theme.buttonTheme, rightEdge, buttonSize, enabledRight, false, false, Anchor.CentreRight)) delta++;
-
-				// Update state
-				elementIndex = (elementIndex + delta + elements.Length) % elements.Length;
+				if (IsOffOn(elements)) elementIndex = DrawSwitch(elementIndex, centre, size, theme, enabled);
+				else if (FitsSideBySide(elements, size, theme, out float fontSize)) elementIndex = DrawSideBySide(elementIndex, elements, centre, size, theme, fontSize, enabled);
+				else elementIndex = DrawWheel(elementIndex, elements, centre, size, theme, allowWrapAround, enabled);
 			}
 
 			OnFinishedDrawingUIElement(centre, size);
 			return elementIndex;
+		}
+
+		static bool IsOffOn(Span<string> elements) =>
+			elements.Length == 2 &&
+			string.Equals(elements[0], "OFF", StringComparison.OrdinalIgnoreCase) &&
+			string.Equals(elements[1], "ON", StringComparison.OrdinalIgnoreCase);
+
+		// A switch at the right end of the area; the whole area can be clicked.
+		static int DrawSwitch(int elementIndex, Vector2 centre, Vector2 size, WheelSelectorTheme theme, bool enabled)
+		{
+			ButtonTheme hidden = theme.buttonTheme;
+			hidden.buttonCols = new ButtonTheme.StateCols(Color.clear, Color.clear, Color.clear, Color.clear);
+			if (Button(string.Empty, hidden, centre, size, enabled, false, false)) elementIndex = 1 - elementIndex;
+
+			bool on = elementIndex == 1;
+			float height = Mathf.Min(size.y * 0.72f, 2f);
+			Vector2 trackSize = new(height * 1.9f, height);
+			Vector2 trackCentre = new(centre.x + size.x / 2 - trackSize.x / 2 - 0.2f, centre.y);
+			Color trackCol = !enabled ? theme.buttonTheme.buttonCols.inactive : on ? theme.buttonTheme.buttonCols.hover : theme.buttonTheme.buttonCols.normal;
+			Color knobCol = enabled ? theme.textCol : theme.inactiveTextCol;
+			DrawRoundedPanel(trackCentre, trackSize, trackCol, Anchor.Centre, height / 2);
+			float knobShift = (trackSize.x - height) / 2 * (on ? 1 : -1);
+			DrawCircle(trackCentre + Vector2.right * knobShift, height * 0.36f, knobCol);
+			return elementIndex;
+		}
+
+		static bool FitsSideBySide(Span<string> elements, Vector2 size, WheelSelectorTheme theme, out float fontSize)
+		{
+			fontSize = theme.buttonTheme.fontSize;
+			if (elements.Length is < 2 or > 4) return false;
+
+			float widest = 0;
+			foreach (string element in elements) widest = Mathf.Max(widest, Draw.CalculateTextBoundsSize(element.AsSpan(), fontSize, theme.buttonTheme.font).x);
+			float room = size.x / elements.Length - 0.9f;
+			if (widest > room) fontSize *= room / widest;
+			const float smallestReadable = 0.8f;
+			return fontSize >= smallestReadable;
+		}
+
+		static int DrawSideBySide(int elementIndex, Span<string> elements, Vector2 centre, Vector2 size, WheelSelectorTheme theme, float fontSize, bool enabled)
+		{
+			DrawRoundedPanel(centre, size, theme.backgroundCol);
+			const float inset = 0.15f;
+			Vector2 partSize = new((size.x - inset * 2) / elements.Length, size.y - inset * 2);
+			float left = centre.x - size.x / 2 + inset;
+
+			for (int i = 0; i < elements.Length; i++)
+			{
+				ButtonTheme part = theme.buttonTheme;
+				part.fontSize = fontSize;
+				ButtonTheme.StateCols cols = part.buttonCols;
+				part.buttonCols = i == elementIndex
+					? new ButtonTheme.StateCols(cols.hover, cols.hover, cols.pressed, cols.inactive)
+					: new ButtonTheme.StateCols(theme.backgroundCol, cols.normal, cols.pressed, theme.backgroundCol);
+				if (Button(elements[i], part, new Vector2(left + partSize.x * (i + 0.5f), centre.y), partSize, enabled, false, false)) elementIndex = i;
+			}
+
+			return elementIndex;
+		}
+
+		static int DrawWheel(int elementIndex, Span<string> elements, Vector2 centre, Vector2 size, WheelSelectorTheme theme, bool allowWrapAround, bool enabled)
+		{
+			float buttonWidth = theme.buttonTheme.fontSize * 1.5f;
+			Vector2 buttonSize = new(buttonWidth, size.y);
+			Vector2 textSize = new(size.x - buttonWidth * 2, size.y);
+			DrawRoundedPanel(centre, size, theme.backgroundCol);
+
+			using (CreateMaskScope(Bounds2D.CreateFromCentreAndSize(centre, textSize)))
+			{
+				DrawText(elements[elementIndex], theme.buttonTheme.font, theme.buttonTheme.fontSize, centre, Anchor.TextFirstLineCentre, enabled ? theme.textCol : theme.inactiveTextCol);
+			}
+
+			bool enabledLeft = (elementIndex > 0 || allowWrapAround) && enabled;
+			bool enabledRight = (elementIndex < elements.Length - 1 || allowWrapAround) && enabled;
+			int delta = 0;
+			if (Button("<", theme.buttonTheme, centre - new Vector2(size.x / 2, 0), buttonSize, enabledLeft, false, false, Anchor.CentreLeft)) delta--;
+			if (Button(">", theme.buttonTheme, centre + new Vector2(size.x / 2, 0), buttonSize, enabledRight, false, false, Anchor.CentreRight)) delta++;
+			return (elementIndex + delta + elements.Length) % elements.Length;
 		}
 
 		public static void DrawCanvasRegion(Color col)

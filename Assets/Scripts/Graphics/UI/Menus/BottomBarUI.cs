@@ -23,7 +23,7 @@ namespace DLS.Graphics
 			"SAVE CHIP",
 			"FIND CHIP",
 			"LIBRARY",
-			"PREFS",
+			"SETTINGS",
 			"SIM DIAGNOSTICS",
 			"EXPORT",
 			"SHORTCUTS",

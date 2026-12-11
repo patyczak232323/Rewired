@@ -40,6 +40,10 @@ namespace DLS.Graphics
 			NotifyIfActiveMenuChanged();
 			ExportMenu.Update();
 
+			// Tab and Enter work in menus; in the editor, and where those keys mean something else, they do not.
+			bool usesKeysItself = ActiveMenu is MenuType.RomEdit or MenuType.CommandPalette or MenuType.Search || MainMenu.IsCapturingShortcut;
+			bool navigate = !MobileUI.IsActive && InInputBlockingMenu() && !usesKeysItself;
+			UI.UpdateKeyboardNavigation(navigate, ActiveMenu is not MenuType.SimulationDiagnostics);
 			UI.TouchScrolling = MobileUI.IsActive;
 			if (MobileUI.IsActive)
 			{
