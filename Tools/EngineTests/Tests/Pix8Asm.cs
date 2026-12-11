@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace DLS.Tests
 {
-	// Assembler for the PIX8 computer (Tools/EngineTests/Fixtures/RHDL/PIX8/README.md).
+	// Assembler for the PIX8 computer (Tools/EngineTests/Fixtures/Examples/PIX8/README.md).
 	//
 	// One instruction per line; "label:" on its own line or before an instruction; ';' comments;
 	// "NAME = value" defines a constant. Numbers in decimal, 0x hex or 0b binary; an immediate

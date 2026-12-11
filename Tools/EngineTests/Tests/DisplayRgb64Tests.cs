@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
@@ -166,22 +165,12 @@ namespace DLS.Tests
 		}
 
 		[Test]
-		public void RhdlCanDriveAndReadTheScreen()
+		public void ChipCanDriveAndReadTheScreen()
 		{
 			ChipLibrary library = TestLibrary.Create();
-			RhdlCompileResult result = RhdlCompiler.Compile(@"
-chip Paint
-    in X: 8, Y: 8, C: 4, CLK
-    out R: 4, G: 4, B: 4
-
-    s = RGB_DISPLAY_64(X, Y, C, C, C, 0, 1, 1, CLK)
-    R = s.R_OUT
-    G = s.G_OUT
-    B = s.B_OUT
-", library);
-			Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-			TestCircuit c = new(result.Description, library);
+			// Paint: X, Y and CLK go to the screen, C to all three colour inputs, PIXEL and REFRESH are
+			// always high; R, G and B show what the screen reads back.
+			TestCircuit c = new(SavedChips.Load("Paint", library), library);
 			c.Set("X", 4);
 			c.Set("Y", 9);
 			c.Set("C", 12);

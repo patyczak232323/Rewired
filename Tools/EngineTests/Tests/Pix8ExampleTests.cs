@@ -4,108 +4,35 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
 
 namespace DLS.Tests
 {
-	// PIX8 from Tools/EngineTests/Fixtures/RHDL/PIX8: an 8-bit computer built chip by chip, with a
+	// The PIX8 example project (Fixtures/Examples/PIX8/README.md): an 8-bit computer built chip by chip, with a
 	// screen, keys, sound, subroutines and a multiplier. The basic parts are CPU8's; the programs
 	// below are assembled with Pix8Asm and run on the real engine.
 	//
-	// The PIX8 project that comes with Rewired (Assets/Resources/BundledProjects/PIX8) is built from
-	// these sources with cube3d.pix8 in the ROM. After changing them, rewrite its files with:
-	//   REWIRED_WRITE_BUNDLED=1 dotnet test Tools/EngineTests --filter Pix8ExampleTests
+	// The PIX8 project that comes with Rewired (Assets/Resources/BundledProjects/PIX8) has
+	// cube3d.pix8 in the ROM.
 	public class Pix8ExampleTests
 	{
 		static string ExamplesRoot => TestPaths.Examples;
-
-		public static readonly string[] Sources =
-		{
-			"Basics/04_DFF.rhdl",
-			"CPU8/00_NOT.rhdl",
-			"CPU8/01_AND.rhdl",
-			"CPU8/02_OR.rhdl",
-			"CPU8/03_XOR.rhdl",
-			"CPU8/04_OR4.rhdl",
-			"CPU8/05_MUX.rhdl",
-			"CPU8/06_FULL_ADDER.rhdl",
-			"CPU8/07_ADD8.rhdl",
-			"CPU8/08_MUX2X8.rhdl",
-			"CPU8/09_MUX4X8.rhdl",
-			"CPU8/10_MUX8X8.rhdl",
-			"CPU8/11_MUX16X8.rhdl",
-			"CPU8/12_DEC2.rhdl",
-			"CPU8/13_DEC3.rhdl",
-			"CPU8/14_DEC4.rhdl",
-			"CPU8/15_DEC5.rhdl",
-			"CPU8/16_IS_ZERO8.rhdl",
-			"CPU8/17_REGISTER8.rhdl",
-			"CPU8/20_REGISTER_FILE.rhdl",
-			"CPU8/24_PROGRAM_ROM.rhdl",
-			"PIX8/00_AND_ROW8.rhdl",
-			"PIX8/01_MUL8.rhdl",
-			"PIX8/02_ALU.rhdl",
-			"PIX8/03_FLAGS.rhdl",
-			"PIX8/04_PROGRAM_COUNTER.rhdl",
-			"PIX8/05_BYTE_CELL.rhdl",
-			"PIX8/06_RAM16X8.rhdl",
-			"PIX8/07_RAM256X8.rhdl",
-			"PIX8/08_RETURN_STACK.rhdl",
-			"PIX8/09_STACK_POINTER.rhdl",
-			"PIX8/10_RGB332_EXPAND.rhdl",
-			"PIX8/11_RGB332_PACK.rhdl",
-			"PIX8/12_VIDEO_UNIT.rhdl",
-			"PIX8/13_LFSR16.rhdl",
-			"PIX8/14_TONE_UNIT.rhdl",
-			"PIX8/15_CONTROL_UNIT.rhdl",
-			"PIX8/16_PIX8.rhdl",
-			"PIX8/17_PIX8_COMPUTER.rhdl"
-		};
-
-		// The processor wired to a screen, with the clock, reset and keys as inputs (for the tests).
-		const string TestBench = @"
-chip Pix8Bench
-    in CLK, RESET, KEYS: 8
-    out PC_LO: 8, PC_HI: 4, R0: 8, R1: 8, R2: 8, R3: 8, R4: 8, R5: 8, R6: 8, R7: 8, SP: 8, Z, N, C, HALTED, PITCH: 8, VOLUME: 4
-
-    cpu = Pix8(CLK, RESET, KEYS, screen.R_OUT, screen.G_OUT, screen.B_OUT)
-    screen = RGB_DISPLAY_64(cpu.X, cpu.Y, cpu.R, cpu.G, cpu.B, cpu.CLS, cpu.PLOT, cpu.SHOW, CLK)
-    PC_LO = cpu.PC_LO
-    PC_HI = cpu.PC_HI
-    R0 = cpu.R0
-    R1 = cpu.R1
-    R2 = cpu.R2
-    R3 = cpu.R3
-    R4 = cpu.R4
-    R5 = cpu.R5
-    R6 = cpu.R6
-    R7 = cpu.R7
-    SP = cpu.SP
-    Z = cpu.Z
-    N = cpu.N
-    C = cpu.C
-    HALTED = cpu.HALTED
-    PITCH = cpu.PITCH
-    VOLUME = cpu.VOLUME
-";
 
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
 
 		public static (ChipLibrary library, List<ChipDescription> chips) BuildAll() =>
-			CompiledSources.Build(Sources.Select(source => Path.Combine(ExamplesRoot, source)));
+			SavedChips.LoadProject("PIX8");
 
+		// Pix8Bench is the processor wired to a screen, with the clock, reset and keys as inputs
+		// and every register as an output.
 		static (ChipLibrary library, ChipDescription bench) BuildBench(uint[] program)
 		{
 			(ChipLibrary library, List<ChipDescription> _) = BuildAll();
 			Cpu8ExampleTests.LoadProgram(library, program);
-			RhdlCompileResult result = RhdlCompiler.Compile(TestBench, library);
-			Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-			library.NotifyChipSaved(result.Description, false);
-			return (library, result.Description);
+			return (library, SavedChips.Load("Pix8Bench", library));
 		}
 
 		static TestCircuit Start(string program, uint keys = 0)
@@ -507,7 +434,7 @@ chip Pix8Bench
 			Assert.AreEqual(0x22u, c.Get("R2"));
 			Assert.AreEqual(1u, c.Get("HALTED"));
 		}
-			// ---- The cube demo (Tools/EngineTests/Fixtures/RHDL/PIX8/cube3d.pix8) ----
+			// ---- The cube demo (Tools/EngineTests/Fixtures/Examples/PIX8/cube3d.pix8) ----
 
 		public static string CubeProgram => File.ReadAllText(Path.Combine(ExamplesRoot, "PIX8", "cube3d.pix8"));
 
@@ -564,65 +491,18 @@ chip Pix8Bench
 		// ---- The bundled PIX8 project ----
 
 		const string ProjectName = "PIX8";
-		const uint PowerOnPulseSteps = 4;
 
-		// Letters of the keys by the input of the KEYS merge they are wired to (input 0 is bit 7),
-		// and the key that resets.
-		static readonly Dictionary<int, char> KeyByMergeInput = new() { [2] = 'K', [3] = 'J', [4] = 'S', [5] = 'A', [6] = 'W', [7] = 'D' };
-		const char ResetKey = 'R';
-
-		public static (ProjectDescription project, ChipDescription[] chips) CreatePix8Project()
-		{
-			(ChipLibrary library, List<ChipDescription> chips) = BuildAll();
-			Cpu8ExampleTests.LoadProgram(library, Pix8Asm.Assemble(CubeProgram));
-
-			ChipDescription computer = chips.Single(c => c.Name == "Pix8Computer");
-			string keyName = ChipTypeHelper.GetName(ChipType.Key);
-			int mergeId = computer.SubChips.Single(s => s.Name == ChipTypeHelper.GetName(ChipType.Merge_1To8Bit)).ID;
-			for (int i = 0; i < computer.SubChips.Length; i++)
-			{
-				string name = computer.SubChips[i].Name;
-				if (name == ChipTypeHelper.GetName(ChipType.Pulse)) computer.SubChips[i].InternalData = new uint[] { PowerOnPulseSteps, 0, 0 };
-				if (name != keyName) continue;
-
-				int id = computer.SubChips[i].ID;
-				WireDescription[] wires = computer.Wires.Where(w => w.SourcePinAddress.PinOwnerID == id).ToArray();
-				bool toMerge = wires.Length == 1 && wires[0].TargetPinAddress.PinOwnerID == mergeId;
-				char key = toMerge ? KeyByMergeInput[wires[0].TargetPinAddress.PinID] : ResetKey;
-				computer.SubChips[i].InternalData = new uint[] { key };
-			}
-
-			CollectionAssert.AreEquivalent("WASDJKR", computer.SubChips.Where(s => s.Name == keyName).Select(s => (char)s.InternalData[0]));
-
-			ProjectDescription project = new()
-			{
-				ProjectName = ProjectName,
-				DLSVersion_LastSaved = Main.DLSVersion.ToString(),
-				DLSVersion_EarliestCompatible = Main.DLSVersion_EarliestCompatible.ToString(),
-				CreationTime = new DateTime(2026, 11, 12),
-				LastSaveTime = new DateTime(2026, 11, 12),
-				Prefs_MainPinNamesDisplayMode = 1,
-				Prefs_ChipPinNamesDisplayMode = 1,
-				// As fast as the machine can run it: a frame of the demo is about 2500 instructions.
-				Prefs_SimTargetStepsPerSecond = SimulationSpeed.Unlimited,
-				Prefs_SimStepsPerClockTick = 1,
-				Prefs_SimOwnClockSpeed = true, // an example runs at its own speed, not the one set for all projects
-				AllCustomChipNames = chips.Select(c => c.Name).ToArray(),
-				StarredList = BuiltinCollectionCreator.GetDefaultStarredList().ToList(),
-				ChipCollections = BuiltinCollectionCreator.CreateDefaultChipCollections()
-					.Append(new ChipCollection("PIX8", chips.Select(c => c.Name).ToArray()))
-					.ToList(),
-				StartupChipName = computer.Name
-			};
-
-			return (project, chips.ToArray());
-		}
-
+		// The ROM of the project that comes with Rewired holds exactly the assembled program.
 		[Test]
-		public void BundledFilesMatchTheSources()
+		public void BundledProjectContainsTheProgram()
 		{
-			(ProjectDescription project, ChipDescription[] chips) = CreatePix8Project();
-			BundledProjectTests.CheckBundledFiles(BundledProjectTests.FolderOf(ProjectName), project, chips);
+			uint[] program = Pix8Asm.Assemble(CubeProgram);
+			(ChipLibrary shipped, _) = BuildAll();
+			(ChipLibrary loaded, _) = BuildAll();
+			Cpu8ExampleTests.LoadProgram(loaded, program);
+
+			uint[][] Roms(ChipLibrary library) => library.GetChipDescription("ProgramRom").SubChips.Select(s => s.InternalData).ToArray();
+			CollectionAssert.AreEqual(Roms(loaded), Roms(shipped));
 		}
 
 		[Test]
@@ -636,8 +516,7 @@ chip Pix8Bench
 		[Test]
 		public void ComputerShowsTheCubeWithoutPressingReset()
 		{
-			(ProjectDescription _, ChipDescription[] chips) = CreatePix8Project();
-			ChipLibrary library = TestLibrary.Create(chips);
+			(ChipLibrary library, List<ChipDescription> chips) = BuildAll();
 			ChipDescription computer = chips.Single(c => c.Name == "Pix8Computer");
 
 			RewiredEngine.Reset();

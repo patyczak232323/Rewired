@@ -14,7 +14,6 @@ namespace DLS.Graphics
 			ChipCustomization,
 			Preferences,
 			SimulationDiagnostics,
-			RhdlStudio,
 			PinRename,
 			MainMenu,
 			RebindKeyChip,
@@ -76,7 +75,7 @@ namespace DLS.Graphics
 			MenuType menuToDraw = ActiveMenu; // cache state in case it changes while drawing/updating the menus
 
 			// The editor's bars and side panels; full-screen tools cover them.
-			bool drawEditorChrome = menuToDraw is not MenuType.ChipCustomization and not MenuType.SimulationDiagnostics and not MenuType.RhdlStudio;
+			bool drawEditorChrome = menuToDraw is not MenuType.ChipCustomization and not MenuType.SimulationDiagnostics;
 			if (drawEditorChrome)
 			{
 				DesktopPartsPanel.Draw(project);
@@ -96,7 +95,6 @@ namespace DLS.Graphics
 			else if (menuToDraw == MenuType.ChipCustomization) ChipCustomizationMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Preferences) PreferencesMenu.DrawMenu(project);
 			else if (menuToDraw == MenuType.SimulationDiagnostics) SimulationDiagnosticsMenu.DrawMenu();
-			else if (menuToDraw == MenuType.RhdlStudio) RhdlStudioMenu.DrawMenu();
 			else if (menuToDraw == MenuType.PinRename) PinEditMenu.DrawMenu();
 			else if (menuToDraw == MenuType.RebindKeyChip) RebindKeyChipMenu.DrawMenu();
 			else if (menuToDraw == MenuType.RomEdit) RomEditMenu.DrawMenu();
@@ -144,7 +142,6 @@ namespace DLS.Graphics
 				else if (ActiveMenu == MenuType.PinRename) PinEditMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Preferences) PreferencesMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.SimulationDiagnostics) SimulationDiagnosticsMenu.OnMenuOpened();
-				else if (ActiveMenu == MenuType.RhdlStudio) RhdlStudioMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.MainMenu)
 				{
 					MainMenu.OnMenuOpened();

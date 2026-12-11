@@ -216,8 +216,8 @@ namespace DLS.SaveSystem
 		}
 
 		// The editor never stores the colour of a chip's own output pins and stores the colour of
-		// every output pin of every subchip (none for buses). Chips written by RHDL, including the
-		// bundled examples, do it the other way round. Returns the saved chip as the editor would
+		// every output pin of every subchip (none for buses). The bundled examples and chips
+		// written by RHDL in older versions do it the other way round. Returns the saved chip as the editor would
 		// describe it right after loading it, so comparing the two finds only real changes.
 		// Returns the description itself when it already matches.
 		public static ChipDescription WithEditorPinColours(ChipDescription saved, ChipLibrary library)

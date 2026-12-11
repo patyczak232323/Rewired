@@ -5,8 +5,8 @@ using System.Linq;
 
 namespace DLS.Tests
 {
-	// Assembler for the CPU8 example processor (Tools/EngineTests/Fixtures/RHDL/CPU8/README.md); the same rules as
-	// Tools/EngineTests/Fixtures/RHDL/CPU8/cpu8asm.py. One instruction per line, "label:" on its own line or before
+	// Assembler for the CPU8 example processor (Tools/EngineTests/Fixtures/Examples/CPU8/README.md); the same rules as
+	// Tools/EngineTests/Fixtures/Examples/CPU8/cpu8asm.py. One instruction per line, "label:" on its own line or before
 	// an instruction, ';' or '#' comments, numbers in decimal, 0x hex or 0b binary.
 	public static class Cpu8Asm
 	{

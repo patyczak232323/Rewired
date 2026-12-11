@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
@@ -13,27 +12,18 @@ using UnityEngine;
 
 namespace DLS.Tests
 {
-	// Core8 from Tools/EngineTests/Fixtures/RHDL/CORE8: an 8-bit processor core built from scratch the way it would
+	// The Core8 example project: an 8-bit processor core built from scratch the way it would
 	// be built by hand (NAND -> gates -> latches and flip-flops -> registers -> adder -> ALU, a
 	// 3-state bus, a step counter and a control unit). It has no memory of its own; these tests
 	// play the part of a 256-byte memory on its pins and run programs on the real engine.
-	//
-	// The Core8 project that comes with Rewired (Assets/Resources/BundledProjects/Core8) is built
-	// from these sources. After changing them, rewrite its files with:
-	//   REWIRED_WRITE_BUNDLED=1 dotnet test Tools/EngineHarness --filter Core8ExampleTests
 	public class Core8ExampleTests
 	{
-		static string Folder => Path.Combine(TestPaths.Examples, "CORE8");
-
-		// Every source, in file order.
-		static string[] Sources => Directory.GetFiles(Folder, "*.rhdl").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal).ToArray();
-
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
 
-		static (ChipLibrary library, List<ChipDescription> chips) BuildAll() => CompiledSources.Build(Sources);
+		static (ChipLibrary library, List<ChipDescription> chips) BuildAll() => SavedChips.LoadProject("Core8");
 
-		// ---- Assembler (the same rules as Tools/EngineTests/Fixtures/RHDL/CORE8/core8asm.py) ----
+		// ---- Assembler ----
 
 		static readonly string[] Mnemonics = { "NOP", "LDI", "LDA", "STA", "ADD", "SUB", "AND", "OR", "XOR", "ADI", "CPI", "JMP", "JZ", "JNZ", "JC", "HLT" };
 
@@ -352,49 +342,15 @@ namespace DLS.Tests
 		}
 
 		[Test]
-		public void PythonAssemblerMatches()
+		public void AssemblerGivesTheExpectedBytes()
 		{
-			// core8asm.py and Assemble follow the same rules; the README lists this program's bytes.
 			CollectionAssert.AreEqual(new byte[] { 0x20, 0x10, 0x40, 0x0F, 0x30, 0x10, 0x20, 0x0F, 0x50, 0x11, 0x30, 0x0F, 0xD0, 0x00, 0xF0, 0x0A, 0x00, 0x01 },
-				Assemble(File.ReadAllText(Path.Combine(Folder, "sum.asm"))));
+				Assemble(File.ReadAllText(Path.Combine(TestPaths.Examples, "CORE8", "sum.asm"))));
 		}
 
 		// ---- The bundled Core8 project ----
 
 		const string ProjectName = "Core8";
-
-		public static (ProjectDescription project, ChipDescription[] chips) CreateCore8Project()
-		{
-			(ChipLibrary _, List<ChipDescription> chips) = BuildAll();
-			ProjectDescription project = new()
-			{
-				ProjectName = ProjectName,
-				DLSVersion_LastSaved = Main.DLSVersion.ToString(),
-				DLSVersion_EarliestCompatible = Main.DLSVersion_EarliestCompatible.ToString(),
-				CreationTime = new DateTime(2026, 10, 31),
-				LastSaveTime = new DateTime(2026, 10, 31),
-				Prefs_MainPinNamesDisplayMode = 1,
-				Prefs_ChipPinNamesDisplayMode = 1,
-				Prefs_SimTargetStepsPerSecond = 20,
-				Prefs_SimStepsPerClockTick = 1,
-				Prefs_SimOwnClockSpeed = true, // an example runs at its own speed, not the one set for all projects
-				AllCustomChipNames = chips.Select(c => c.Name).ToArray(),
-				StarredList = BuiltinCollectionCreator.GetDefaultStarredList().ToList(),
-				ChipCollections = BuiltinCollectionCreator.CreateDefaultChipCollections()
-					.Append(new ChipCollection("CORE8", chips.Select(c => c.Name).ToArray()))
-					.ToList(),
-				StartupChipName = "Core8"
-			};
-
-			return (project, chips.ToArray());
-		}
-
-		[Test]
-		public void BundledFilesMatchTheSources()
-		{
-			(ProjectDescription project, ChipDescription[] chips) = CreateCore8Project();
-			BundledProjectTests.CheckBundledFiles(BundledProjectTests.FolderOf(ProjectName), project, chips);
-		}
 
 		[Test]
 		public void BundledProjectIsInstalledWithRewired()

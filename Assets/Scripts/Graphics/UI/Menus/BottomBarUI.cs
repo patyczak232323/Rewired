@@ -24,7 +24,6 @@ namespace DLS.Graphics
 			"FIND CHIP",
 			"LIBRARY",
 			"PREFS",
-			"RHDL STUDIO",
 			"SIM DIAGNOSTICS",
 			"EXPORT",
 			"SHORTCUTS",
@@ -36,11 +35,10 @@ namespace DLS.Graphics
 		const int FindChipButtonIndex = 2;
 		const int LibraryButtonIndex = 3;
 		const int OptionsButtonIndex = 4;
-		const int RhdlButtonIndex = 5;
-		const int DiagnosticsButtonIndex = 6;
-		const int ExportButtonIndex = 7;
-		const int ShortcutsButtonIndex = 8;
-		const int QuitButtonIndex = 9;
+		const int DiagnosticsButtonIndex = 5;
+		const int ExportButtonIndex = 6;
+		const int ShortcutsButtonIndex = 7;
+		const int QuitButtonIndex = 8;
 
 		// ---- State ----
 		static float scrollX;
@@ -120,7 +118,7 @@ namespace DLS.Graphics
 			{
 				for (int i = 0; i < menuButtonNames.Length; i++)
 				{
-					bool buttonEnabled = MenuButtonsAndShortcutsEnabled || i is QuitButtonIndex or OptionsButtonIndex or DiagnosticsButtonIndex or RhdlButtonIndex or ExportButtonIndex or ShortcutsButtonIndex;
+					bool buttonEnabled = MenuButtonsAndShortcutsEnabled || i is QuitButtonIndex or OptionsButtonIndex or DiagnosticsButtonIndex or ExportButtonIndex or ShortcutsButtonIndex;
 					bool pressed = UI.Button(
 						menuButtonNames[i],
 						theme,
@@ -180,7 +178,6 @@ namespace DLS.Graphics
 				else if (i == FindChipButtonIndex) OpenSearchMenu();
 				else if (i == LibraryButtonIndex) OpenLibraryMenu();
 				else if (i == OptionsButtonIndex) OpenPreferencesMenu();
-				else if (i == RhdlButtonIndex) OpenRhdlStudio();
 				else if (i == DiagnosticsButtonIndex) OpenDiagnosticsMenu();
 				else if (i == ExportButtonIndex) ExportMenu.Open(Project.ActiveProject.ActiveDevChipName);
 				else if (i == ShortcutsButtonIndex) UIDrawer.SetActiveMenu(UIDrawer.MenuType.ShortcutsHelp);
@@ -694,7 +691,6 @@ namespace DLS.Graphics
 		static void OpenSearchMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Search);
 		static void OpenLibraryMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.ChipLibrary);
 		static void OpenPreferencesMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Preferences);
-		static void OpenRhdlStudio() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RhdlStudio);
 		static void OpenDiagnosticsMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.SimulationDiagnostics);
 
 		public static void CreateNewChip()

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using Seb.Helpers;
 using Seb.Types;
@@ -34,7 +33,6 @@ namespace DLS.Graphics
 
 		static readonly MenuEntry deleteEntry = new(Format("DELETE"), Delete, CanDelete);
 		static readonly MenuEntry openChipEntry = new(Format("OPEN"), OpenChip, CanOpenChip);
-		static readonly MenuEntry openRhdlSourceEntry = new(Format("OPEN SOURCE"), OpenRhdlSource, CanOpenRhdlSource);
 		static readonly MenuEntry labelChipEntry = new(Format("LABEL"), OpenChipLabelPopup, CanLabelChip);
 		static readonly MenuEntry truthTableEntry = new(Format("TRUTH TABLE"), OpenTruthTable, IsCustomChip);
 		static readonly MenuEntry exportEntry = new(Format("EXPORT"), OpenExport, IsCustomChip);
@@ -47,7 +45,6 @@ namespace DLS.Graphics
 		{
 			new(Format("VIEW"), EnterViewMode, CanEnterViewMode),
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry,
 			labelChipEntry,
@@ -130,7 +127,6 @@ namespace DLS.Graphics
 		static readonly MenuEntry[] entries_bottomBarChip =
 		{
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry,
 			new(Format("UN-STAR"), UnstarBottomBarEntry, () => true)
@@ -139,7 +135,6 @@ namespace DLS.Graphics
 		static readonly MenuEntry[] entries_collectionPopupChip =
 		{
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry
 		};
@@ -633,21 +628,6 @@ namespace DLS.Graphics
 		static void OpenTruthTable() => TruthTableMenu.Open(interactionContextName);
 		static void OpenExport() => ExportMenu.Open(interactionContextName);
 		static void OpenBreakpoint() => BreakpointMenu.Open(interactionContext as PinInstance);
-
-		static bool CanOpenRhdlSource()
-		{
-			Project project = Project.ActiveProject;
-			return project != null &&
-			       IsCustomChip() &&
-			       RhdlSourceStore.HasChipSource(project.description.ProjectName, interactionContextName);
-		}
-
-		static void OpenRhdlSource()
-		{
-			string chipName = interactionContextName;
-			CloseContextMenu();
-			RhdlStudioMenu.OpenSource(chipName);
-		}
 
 		public static void Reset()
 		{

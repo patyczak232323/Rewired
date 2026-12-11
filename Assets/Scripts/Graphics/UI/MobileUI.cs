@@ -288,7 +288,6 @@ namespace DLS.Graphics
 				case UIDrawer.MenuType.ChipCustomization: ChipCustomizationMenu.DrawMenu(); break;
 				case UIDrawer.MenuType.Preferences: PreferencesMenu.DrawMenu(project); break;
 				case UIDrawer.MenuType.SimulationDiagnostics: SimulationDiagnosticsMenu.DrawMenu(); break;
-				case UIDrawer.MenuType.RhdlStudio: RhdlStudioMenu.DrawMenu(); break;
 				case UIDrawer.MenuType.PinRename: PinEditMenu.DrawMenu(); break;
 				case UIDrawer.MenuType.RebindKeyChip: RebindKeyChipMenu.DrawMenu(); break;
 				case UIDrawer.MenuType.RomEdit: RomEditMenu.DrawMenu(); break;
@@ -310,7 +309,7 @@ namespace DLS.Graphics
 		public static Color ScreenCol => ColHelper.MakeCol255(23, 24, 28);
 
 		static bool HidesBoard(UIDrawer.MenuType menu) => menu is UIDrawer.MenuType.ChipSave or UIDrawer.MenuType.ChipLibrary or
-			UIDrawer.MenuType.Preferences or UIDrawer.MenuType.SimulationDiagnostics or UIDrawer.MenuType.RhdlStudio or
+			UIDrawer.MenuType.Preferences or UIDrawer.MenuType.SimulationDiagnostics or
 			UIDrawer.MenuType.RomEdit or UIDrawer.MenuType.Search or UIDrawer.MenuType.TruthTable or UIDrawer.MenuType.Export;
 
 		// A menu may name itself, and put a short status on the right of the header, while it draws.
@@ -327,7 +326,6 @@ namespace DLS.Graphics
 			UIDrawer.MenuType.ChipCustomization => "CUSTOMIZE",
 			UIDrawer.MenuType.Preferences => "SETTINGS",
 			UIDrawer.MenuType.SimulationDiagnostics => "DIAGNOSTICS",
-			UIDrawer.MenuType.RhdlStudio => "RHDL STUDIO",
 			UIDrawer.MenuType.RomEdit => "ROM EDITOR",
 			UIDrawer.MenuType.Search => "FIND A PART",
 			UIDrawer.MenuType.TruthTable => "TRUTH TABLE",
@@ -703,7 +701,6 @@ namespace DLS.Graphics
 				}),
 				("TOOLS", new (string, bool, Action)[]
 				{
-					("RHDL STUDIO", true, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RhdlStudio)),
 					("DIAGNOSTICS", true, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.SimulationDiagnostics)),
 					(breakpoints > 0 ? $"CLEAR {breakpoints} BREAKPOINT{(breakpoints == 1 ? "" : "S")}" : "NO BREAKPOINTS", breakpoints > 0, SimulationBreakpoints.Clear)
 				}),

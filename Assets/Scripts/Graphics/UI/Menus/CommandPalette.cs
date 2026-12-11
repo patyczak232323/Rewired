@@ -221,7 +221,6 @@ namespace DLS.Graphics
 			AddCommand(DesktopLayout.PartsPanelOpen ? "Hide the parts panel" : "Show the parts panel", ShortcutAction.TogglePartsPanel, DesktopLayout.TogglePartsPanel, canEdit);
 			AddCommand(DesktopLayout.InspectorOpen ? "Hide the details panel" : "Show the details panel", ShortcutAction.ToggleInspector, DesktopLayout.ToggleInspector, true);
 			AddCommand("Chip library", ShortcutAction.ChipLibrary, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.ChipLibrary), canEdit);
-			AddCommandWithDetail("RHDL Studio: describe a chip in words", null, null, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RhdlStudio), true);
 			AddCommandWithDetail("Simulation diagnostics", null, null, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.SimulationDiagnostics), true);
 			AddCommandWithDetail("Export this chip", null, null, () => ExportMenu.Open(project.ActiveDevChipName), true);
 			AddCommand("Preferences", ShortcutAction.Preferences, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Preferences), true);

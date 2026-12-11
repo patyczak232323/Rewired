@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using NUnit.Framework;
 using UnityEngine;
@@ -14,53 +13,19 @@ namespace DLS.Tests
 	// The LUT and JIT accelerators replace a custom chip's expanded gates with a table or
 	// native code. They must be invisible: every path has to produce exactly the outputs
 	// of the plain deterministic simulator, step by step.
+	//
+	// Alu4: Y = OP1 ? (OP0 ? A - B : A + B) : (OP0 ? A xor B : A and B), EQ = (A == B), LT = (A < B).
+	// Alu4Variant has the same name and pins but different logic, so its LUT fingerprint differs.
+	// The root chip is never collapsed, so a chip under test sits one level down in a harness.
+	// Mix3 has 14 input bits: 16384 LUT entries, enough for the build to be split across
+	// threads on a machine with four or more cores.
 	public class AccelerationEquivalenceTests
 	{
-		const string Alu4Source = @"
-chip Alu4
-    in A: 4, B: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else A + B) else if OP0 then A xor B else A and B
-    EQ = A == B
-    LT = A < B
-";
-
-		// Same pins as Alu4 but different logic, so its LUT fingerprint differs.
-		const string Alu4VariantSource = @"
-chip Alu4
-    in A: 4, B: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else A + B) else if OP0 then A or B else A and B
-    EQ = A == B
-    LT = B < A
-";
-
-		// The root chip is never collapsed, so the chip under test sits one level down.
-		const string AluHarnessSource = @"
-chip AluHarness
-    in A: 4, B: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y, EQ, LT = Alu4(A, B, OP0, OP1)
-";
-
-		const string Reg4HarnessSource = @"
-chip Reg4Harness
-    in D: 4, WE, CLK, RESET
-    out Q: 4
-
-    Q = Reg4(D, WE, CLK, RESET)
-";
-
 		static readonly string[] AluInputs = { "A", "B", "OP0", "OP1" };
 		static readonly string[] AluOutputs = { "Y", "EQ", "LT" };
 		static readonly string[] Reg4Inputs = { "D", "WE", "CLK", "RESET" };
 		static readonly string[] Reg4Outputs = { "Q" };
 		const int Reg4ResetSteps = 4;
-
-		static string ExamplesRoot => TestPaths.Examples;
 
 		ChipLibrary library;
 		string tempDirectory;
@@ -106,31 +71,11 @@ chip Reg4Harness
 			AssertSameOutputs(reference, lut, AluInputs, AluOutputs, stimulus);
 		}
 
-		// Three 4-bit operands and two select bits give 16384 LUT entries, enough for the
-		// build to be split across threads on a machine with four or more cores.
-		const string Mix3Source = @"
-chip Mix3
-    in A: 4, B: 4, C: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else B + C) else if OP0 then A xor B else A and C
-    EQ = A == C
-    LT = B < C
-";
-
-		const string Mix3HarnessSource = @"
-chip Mix3Harness
-    in A: 4, B: 4, C: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y, EQ, LT = Mix3(A, B, C, OP0, OP1)
-";
-
 		[Test]
 		public void LargeFullLutBuiltOnSeveralThreadsMatchesReference()
 		{
-			Compile(Mix3Source);
-			ChipDescription harness = Compile(Mix3HarnessSource);
+			Load("Mix3");
+			ChipDescription harness = Load("Mix3Harness");
 			string[] inputs = { "A", "B", "C", "OP0", "OP1" };
 
 			System.Random random = new(4321);
@@ -151,9 +96,9 @@ chip Mix3Harness
 		[Test]
 		public void FeedbackJitMatchesReferenceOnRegisterSequence()
 		{
-			BuildExample("Basics/04_DFF.rhdl");
-			BuildExample("Basics/05_REG4.rhdl");
-			ChipDescription harness = Compile(Reg4HarnessSource);
+			Load("DffBit");
+			Load("Reg4");
+			ChipDescription harness = Load("Reg4Harness");
 			uint[][] stimulus = Reg4Stimulus(400);
 
 			Trace reference = Run(harness, EnginePath.Reference, Reg4Inputs, Reg4Outputs, stimulus);
@@ -171,11 +116,11 @@ chip Mix3Harness
 		[Test]
 		public void FingerprintFollowsNestedChipLogic()
 		{
-			ChipDescription alu = Compile(Alu4Source);
-			ChipDescription harness = Compile(AluHarnessSource);
+			ChipDescription alu = Load("Alu4");
+			ChipDescription harness = Load("AluHarness");
 			byte[] original = CombinationalChipCacheManager.GetLogicFingerprint(harness, library);
 
-			Compile(Alu4VariantSource);
+			Load("Alu4Variant");
 			CombinationalChipCacheManager.NotifyProjectDescriptionsChanged();
 			byte[] changed = CombinationalChipCacheManager.GetLogicFingerprint(harness, library);
 
@@ -190,8 +135,8 @@ chip Mix3Harness
 		[Test]
 		public void PersistentLutIsReusedAndMatchesReference()
 		{
-			ChipDescription alu = Compile(Alu4Source);
-			ChipDescription harness = Compile(AluHarnessSource);
+			ChipDescription alu = Load("Alu4");
+			ChipDescription harness = Load("AluHarness");
 			string path = TempCachePath();
 
 			CombinationalChipMemoCache built = BuildPersistentCache(alu, path);
@@ -207,8 +152,8 @@ chip Mix3Harness
 		[Test]
 		public void CorruptLutFileIsRebuilt()
 		{
-			ChipDescription alu = Compile(Alu4Source);
-			ChipDescription harness = Compile(AluHarnessSource);
+			ChipDescription alu = Load("Alu4");
+			ChipDescription harness = Load("AluHarness");
 			string path = TempCachePath();
 			BuildPersistentCache(alu, path);
 
@@ -229,12 +174,12 @@ chip Mix3Harness
 		[Test]
 		public void StaleLutFileIsNotUsedAfterLogicChange()
 		{
-			ChipDescription original = Compile(Alu4Source);
+			ChipDescription original = Load("Alu4");
 			string path = TempCachePath();
 			BuildPersistentCache(original, path);
 
-			ChipDescription variant = Compile(Alu4VariantSource);
-			ChipDescription harness = Compile(AluHarnessSource);
+			ChipDescription variant = Load("Alu4Variant");
+			ChipDescription harness = Load("AluHarness");
 			CombinationalChipCacheManager.NotifyProjectDescriptionsChanged();
 
 			CombinationalChipMemoCache rebuilt = BuildPersistentCache(variant, path);
@@ -329,21 +274,11 @@ chip Mix3Harness
 
 		ChipDescription BuildAluHarness()
 		{
-			Compile(Alu4Source);
-			return Compile(AluHarnessSource);
+			Load("Alu4");
+			return Load("AluHarness");
 		}
 
-		ChipDescription BuildExample(string relativePath) =>
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, relativePath)));
-
-		ChipDescription Compile(string source)
-		{
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, "RHDL failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
+		ChipDescription Load(string fileName) => SavedChips.Load(fileName, library);
 
 		// Every input combination in counting order, then the same set in a fixed shuffled
 		// order so the accelerators also see large jumps between consecutive inputs.

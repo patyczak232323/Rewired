@@ -17,7 +17,7 @@ Windows · Linux · Android · MIT
 
 <p align="center"><img src="Docs/images/snake-pix6.png" alt="Rewired with the Snake project open" width="900"></p>
 
-Rewired is a fork of Sebastian Lague's [Digital Logic Sim](https://github.com/SebLague/Digital-Logic-Sim). The editor and the project format are still mostly his. The simulator underneath is new: it gives the same result every time and stays fast on big circuits like CPUs. On top of that there's a small hardware description language, a colour screen and an Android version.
+Rewired is a fork of Sebastian Lague's [Digital Logic Sim](https://github.com/SebLague/Digital-Logic-Sim). The editor and the project format are still mostly his. The simulator underneath is new: it gives the same result every time and stays fast on big circuits like CPUs. On top of that there's a colour screen and an Android version.
 
 ## Download
 
@@ -41,7 +41,6 @@ The app checks for new releases on startup and can update itself on Windows, Lin
 
 - The usual editor: place gates, wire them up, pack them into your own chips, nest those as deep as you like.
 - A rewritten simulator. It's deterministic, so the same circuit does the same thing every time. Combinational parts get compiled (JIT) and small ones get cached as lookup tables, which makes big designs a lot faster.
-- RHDL, a small language for describing chips in text (more below).
 - Truth tables for combinational chips. You can save one as a test.
 - Breakpoints on pins: stop when a pin changes, rises, falls or hits a value.
 - Waveforms, replay and some diagnostics for when a circuit won't settle.
@@ -59,34 +58,7 @@ Four projects get installed the first time you start Rewired. All of them are NA
 - **Snake**: a small processor (PIX6) driving the 64×64 screen. Open it, press run, use W A S D.
 - **CPU8**: an 8-bit single-cycle CPU with its own ROM and RAM.
 - **Core8**: an 8-bit processor core.
-- **PIX8**: an 8-bit computer built part by part (ALU with a multiplier, RAM, stack, subroutines, screen, keys, sound), running a 3D cube you turn with W A S D. The parts and the instruction set are in `Tools/EngineTests/Fixtures/RHDL/PIX8`.
-
-## RHDL
-
-Wiring up a 16-bit adder by hand gets old fast. With RHDL you describe a chip in a few lines and RHDL Studio turns it into a normal Rewired chip made of NANDs and your other chips. There's no separate runtime, the result is just a circuit you can open and poke at.
-
-```text
-chip FullAdder
-    in A, B, CIN
-    out SUM, COUT
-
-    ab = A xor B
-    SUM = ab xor CIN
-    COUT = (A and B) or (CIN and ab)
-```
-
-| RHDL Studio | What it builds |
-|---|---|
-| <img src="Docs/images/rhdl-studio.png" alt="An 8-bit ALU written in RHDL" width="440"> | <img src="Docs/images/rhdl-generated-alu.png" alt="The same ALU as a circuit in the editor" width="440"> |
-
-What it can do:
-
-- `and`, `or`, `xor`, `not`, `nand`, `nor`, `xnor`, plus `+ -`, comparisons and `<< >>`
-- `if s then a else b` for muxes
-- bit indexing and ranges (`A[3]`, `A[0..3]`), `join(...)` to build buses
-- `for i in 0..7 ... end` loops, handy for ripple-carry adders and the like
-- calling other chips like functions: `q, nq = DffBit(d, clk)`
-- feedback: you can use a name before the line that assigns it, which is how latches and registers are written
+- **PIX8**: an 8-bit computer built part by part (ALU with a multiplier, RAM, stack, subroutines, screen, keys, sound), running a 3D cube you turn with W A S D. The parts and the instruction set are described in [`Tools/EngineTests/Fixtures/Examples/PIX8`](Tools/EngineTests/Fixtures/Examples/PIX8/README.md).
 
 ## Compatibility with Digital Logic Sim
 
@@ -168,16 +140,6 @@ There is one clock speed for all projects, kept in the app settings (2 Hz to sta
 
 The main thread reads the keyboard once a frame and publishes the held keys as an **immutable snapshot**. The simulation thread asks about every KEY chip on every step and only reads that reference, so the two threads never wait on a lock for it.
 
-### The RHDL compiler
-
-`RhdlCompiler` parses the source, elaborates it into a netlist of bits (`RhdlElaborator`), turns that into an ordinary chip, and draws it with a layered (Sugiyama) layout (`RhdlLayout`): columns by longest path with feedback wires reversed, crossings reduced by barycentre ordering, vertical positions by isotonic regression, and a track for every vertical wire segment. The layout was most of the compile time; three quadratic steps are now near-linear with exactly the same output:
-
-- crossings between two columns are counted as inversions with a merge sort instead of comparing every pair of wires;
-- the "this wire must use a track left of that one" constraints are found through 0.001-wide height buckets instead of comparing every pair of wire heights, keeping the order the constraints are added in;
-- parts without inputs and latch pairs are found from precomputed sets instead of rescanning every wire for every part.
-
-The output was compared byte for byte on all 708 chips the tests compile, before and after.
-
 ### Measured speed
 
 The engine tests in `Tools/EngineTests` include benchmarks of the bundled projects. Measured with .NET 8 on an x86-64 Linux machine (release build, median of 7 runs). A phone is slower in absolute terms, but the ratios between the paths carry over:
@@ -188,11 +150,9 @@ The engine tests in `Tools/EngineTests` include benchmarks of the bundled projec
 | CPU8 | 710 steps/s | 6,570 steps/s (9.3×) | 11,100 steps/s |
 | Core8 | 61,300 steps/s | 174,500 steps/s (2.8×) | 138,200 steps/s |
 
-Compiling the PIX6 processor (1565 gates) from RHDL went from about 690 ms to about 200 ms.
-
 ### Tests
 
-`Tools/EngineTests` builds the engine, RHDL and the save system with plain .NET (stand-ins for the few Unity types are in `Stubs/`) and runs 187 NUnit tests in about half a minute, without starting Unity:
+`Tools/EngineTests` builds the engine and the save system with plain .NET (stand-ins for the few Unity types are in `Stubs/`) and runs 187 NUnit tests in about half a minute, without starting Unity:
 
 ```bash
 dotnet test Tools/EngineTests --filter "Category!=Benchmark"                                # tests
@@ -200,7 +160,7 @@ REWIRED_FORCE_INTERPRETER=1 dotnet test Tools/EngineTests --filter "Category!=Be
 dotnet test Tools/EngineTests --filter "Category=Benchmark"                                 # benchmarks
 ```
 
-The tests live outside `Assets/`, so Unity never imports them and the app builds are unaffected. The RHDL sources the example projects were built from are in `Tools/EngineTests/Fixtures`. The benchmarks fail when the work per step (gate evaluations, propagations) grows more than 25% over `benchmark-baseline.json`, which catches an accelerator that silently stops engaging. CI (`engine-tests.yml`) runs all three on GitHub-hosted runners, so the self-hosted machine stays free for the Unity builds.
+The tests live outside `Assets/`, so Unity never imports them and the app builds are unaffected. The programs of the example processors and the chips the tests load are in `Tools/EngineTests/Fixtures`. The benchmarks fail when the work per step (gate evaluations, propagations) grows more than 25% over `benchmark-baseline.json`, which catches an accelerator that silently stops engaging. CI (`engine-tests.yml`) runs all three on GitHub-hosted runners, so the self-hosted machine stays free for the Unity builds.
 
 ## Building
 

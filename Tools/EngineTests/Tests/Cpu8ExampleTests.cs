@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
@@ -12,55 +11,21 @@ using UnityEngine;
 
 namespace DLS.Tests
 {
-	// CPU8 from Tools/EngineTests/Fixtures/RHDL/CPU8: an 8-bit single-cycle processor built chip by chip, the way it
+	// The CPU8 example project: an 8-bit single-cycle processor built chip by chip, the way it
 	// would be built by hand (gates, adders, multiplexers, decoders, registers, RAM, ALU, control
 	// unit). The programs below are assembled with Cpu8Asm and run on the real engine.
 	//
-	// The CPU8 project that comes with Rewired (Assets/Resources/BundledProjects/CPU8) is built from
-	// these sources with SheetProgram in the ROM. After changing them, rewrite its files with:
-	//   REWIRED_WRITE_BUNDLED=1 dotnet test Tools/EngineHarness --filter Cpu8ExampleTests
+	// The CPU8 project that comes with Rewired (Assets/Resources/BundledProjects/CPU8) has
+	// SheetProgram in the ROM.
 	public class Cpu8ExampleTests
 	{
 		static string ExamplesRoot => TestPaths.Examples;
-
-		public static readonly string[] Sources =
-		{
-			"Basics/04_DFF.rhdl",
-			"CPU8/00_NOT.rhdl",
-			"CPU8/01_AND.rhdl",
-			"CPU8/02_OR.rhdl",
-			"CPU8/03_XOR.rhdl",
-			"CPU8/04_OR4.rhdl",
-			"CPU8/05_MUX.rhdl",
-			"CPU8/06_FULL_ADDER.rhdl",
-			"CPU8/07_ADD8.rhdl",
-			"CPU8/08_MUX2X8.rhdl",
-			"CPU8/09_MUX4X8.rhdl",
-			"CPU8/10_MUX8X8.rhdl",
-			"CPU8/11_MUX16X8.rhdl",
-			"CPU8/12_DEC2.rhdl",
-			"CPU8/13_DEC3.rhdl",
-			"CPU8/14_DEC4.rhdl",
-			"CPU8/15_DEC5.rhdl",
-			"CPU8/16_IS_ZERO8.rhdl",
-			"CPU8/17_REGISTER8.rhdl",
-			"CPU8/18_RAM16X8.rhdl",
-			"CPU8/19_RAM256X8.rhdl",
-			"CPU8/20_REGISTER_FILE.rhdl",
-			"CPU8/21_ALU.rhdl",
-			"CPU8/22_FLAGS.rhdl",
-			"CPU8/23_PROGRAM_COUNTER.rhdl",
-			"CPU8/24_PROGRAM_ROM.rhdl",
-			"CPU8/25_CONTROL_UNIT.rhdl",
-			"CPU8/26_CPU8.rhdl",
-			"CPU8/27_CPU8_COMPUTER.rhdl"
-		};
 
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
 
 		public static (ChipLibrary library, List<ChipDescription> chips) BuildAll() =>
-			CompiledSources.Build(Sources.Select(source => Path.Combine(ExamplesRoot, source)));
+			SavedChips.LoadProject("CPU8");
 
 		// Puts the program into the eight ROMs of ProgramRom: ROM n holds addresses n*256 .. n*256+255.
 		public static void LoadProgram(ChipLibrary library, uint[] program)
@@ -134,12 +99,11 @@ namespace DLS.Tests
 			"));
 		}
 
-		// The test program from the instruction sheet (Tools/EngineTests/Fixtures/RHDL/CPU8/test_program.asm): a
+		// The test program from the instruction sheet (Fixtures/Examples/CPU8/test_program.asm): a
 		// countdown loop, then a RAM write and read back, compared with CMP. It ends in a loop at
 		// 0x00B (success); HLT at 0x009 means failure.
 		public static string SheetProgram => File.ReadAllText(Path.Combine(ExamplesRoot, "CPU8", "test_program.asm"));
 
-		// The words listed in Tools/EngineTests/Fixtures/RHDL/CPU8/README.md (and printed by cpu8asm.py).
 		[Test]
 		public void SheetProgramAssemblesToTheDocumentedWords()
 		{
@@ -327,50 +291,17 @@ namespace DLS.Tests
 
 		const string ProjectName = "CPU8";
 
-		public static (ProjectDescription project, ChipDescription[] chips) CreateCpu8Project()
-		{
-			(ChipLibrary library, List<ChipDescription> chips) = BuildAll();
-			LoadProgram(library, Cpu8Asm.Assemble(SheetProgram));
-
-			ChipDescription computer = chips.Single(c => c.Name == "Cpu8Computer");
-			for (int i = 0; i < computer.SubChips.Length; i++)
-			{
-				string name = computer.SubChips[i].Name;
-				// The power-on pulse is long enough to cover a rising clock edge.
-				if (name == ChipTypeHelper.GetName(ChipType.Pulse)) computer.SubChips[i].InternalData = new uint[] { 4, 0, 0 };
-				if (name == ChipTypeHelper.GetName(ChipType.Key)) computer.SubChips[i].InternalData = new uint[] { 'R' };
-			}
-
-			ProjectDescription project = new()
-			{
-				ProjectName = ProjectName,
-				DLSVersion_LastSaved = Main.DLSVersion.ToString(),
-				DLSVersion_EarliestCompatible = Main.DLSVersion_EarliestCompatible.ToString(),
-				CreationTime = new DateTime(2026, 10, 31),
-				LastSaveTime = new DateTime(2026, 10, 31),
-				Prefs_MainPinNamesDisplayMode = 1,
-				Prefs_ChipPinNamesDisplayMode = 1,
-				// One instruction takes two simulation steps: 10 instructions per second, slow
-				// enough to watch the registers change.
-				Prefs_SimTargetStepsPerSecond = 20,
-				Prefs_SimStepsPerClockTick = 1,
-				Prefs_SimOwnClockSpeed = true, // an example runs at its own speed, not the one set for all projects
-				AllCustomChipNames = chips.Select(c => c.Name).ToArray(),
-				StarredList = BuiltinCollectionCreator.GetDefaultStarredList().ToList(),
-				ChipCollections = BuiltinCollectionCreator.CreateDefaultChipCollections()
-					.Append(new ChipCollection("CPU8", chips.Select(c => c.Name).ToArray()))
-					.ToList(),
-				StartupChipName = computer.Name
-			};
-
-			return (project, chips.ToArray());
-		}
-
+		// The ROM of the project that comes with Rewired holds exactly the assembled program.
 		[Test]
-		public void BundledFilesMatchTheSources()
+		public void BundledProjectContainsTheProgram()
 		{
-			(ProjectDescription project, ChipDescription[] chips) = CreateCpu8Project();
-			BundledProjectTests.CheckBundledFiles(BundledProjectTests.FolderOf(ProjectName), project, chips);
+			uint[] program = Cpu8Asm.Assemble(SheetProgram);
+			(ChipLibrary shipped, _) = BuildAll();
+			(ChipLibrary loaded, _) = BuildAll();
+			Cpu8ExampleTests.LoadProgram(loaded, program);
+
+			uint[][] Roms(ChipLibrary library) => library.GetChipDescription("ProgramRom").SubChips.Select(s => s.InternalData).ToArray();
+			CollectionAssert.AreEqual(Roms(loaded), Roms(shipped));
 		}
 
 		[Test]
@@ -384,8 +315,7 @@ namespace DLS.Tests
 		[Test]
 		public void ComputerRunsTheSheetProgramWithoutPressingReset()
 		{
-			(ProjectDescription _, ChipDescription[] chips) = CreateCpu8Project();
-			ChipLibrary library = TestLibrary.Create(chips);
+			(ChipLibrary library, List<ChipDescription> chips) = BuildAll();
 			ChipDescription computer = chips.Single(c => c.Name == "Cpu8Computer");
 
 			RewiredEngine.Reset();

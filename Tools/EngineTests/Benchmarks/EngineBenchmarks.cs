@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using DLS.Tests;
 using Newtonsoft.Json;
@@ -83,9 +82,9 @@ namespace DLS.Benchmarks
 		[Test]
 		public void Cpu4CounterProgram()
 		{
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "Basics", "04_DFF.rhdl")));
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "Basics", "05_REG4.rhdl")));
-			ChipDescription cpu = Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "CPU4", "00_CPU4.rhdl")));
+			Load("DffBit");
+			Load("Reg4");
+			ChipDescription cpu = Load("Cpu4");
 
 			// LDI 0; loop: INC; OUT; JMP loop. OUT_PORT counts up forever.
 			uint[] rom = new uint[256];
@@ -167,22 +166,8 @@ namespace DLS.Benchmarks
 		[Test]
 		public void AluRandomInputs()
 		{
-			Compile(@"
-chip Alu8
-    in A: 8, B: 8, OP0, OP1
-    out Y: 8, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else A + B) else if OP0 then A xor B else A and B
-    EQ = A == B
-    LT = A < B
-");
-			ChipDescription harness = Compile(@"
-chip Alu8Harness
-    in A: 8, B: 8, OP0, OP1
-    out Y: 8, EQ, LT
-
-    Y, EQ, LT = Alu8(A, B, OP0, OP1)
-");
+			Load("Alu8");
+			ChipDescription harness = Load("Alu8Harness");
 
 			foreach (EnginePath path in new[] { EnginePath.Reference, EnginePath.NativeJit })
 			{
@@ -244,12 +229,6 @@ chip Alu8Harness
 			}
 		}
 
-		ChipDescription Compile(string source)
-		{
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, "RHDL failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
+		ChipDescription Load(string fileName) => SavedChips.Load(fileName, library);
 	}
 }

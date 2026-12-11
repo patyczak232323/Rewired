@@ -6,7 +6,6 @@ using System.Text;
 using DLS.Description;
 using DLS.Export;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using NUnit.Framework;
 using UnityEngine;
@@ -15,27 +14,6 @@ namespace DLS.Tests
 {
 	public class VerilogExportTests
 	{
-		const string Alu4Source = @"
-chip Alu4
-    in A: 4, B: 4, OP0, OP1
-    out Y: 4, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else A + B) else if OP0 then A xor B else A and B
-    EQ = A == B
-    LT = A < B
-";
-
-		const string Add8Source = @"
-chip Add8
-    in A: 8, B: 8
-    out Y: 8
-
-    Y = A + B
-";
-
-
-		static string ExamplesRoot => TestPaths.Examples;
-
 		ChipLibrary library;
 		string tempDirectory;
 
@@ -52,8 +30,8 @@ chip Add8
 		[Test]
 		public void ExportsOneModulePerCustomChipWithDependenciesFirst()
 		{
-			BuildExample("Basics/01_HALF_ADDER.rhdl");
-			ChipDescription fullAdder = BuildExample("Basics/02_FULL_ADDER.rhdl");
+			Load("HalfAdder");
+			ChipDescription fullAdder = Load("FullAdder");
 			string verilog = VerilogExporter.Export(fullAdder, library, out string top);
 
 			Assert.AreEqual("FullAdder", top);
@@ -85,20 +63,20 @@ chip Add8
 		}
 
 		[Test]
-		public void ExportedAluMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(Compile(Alu4Source));
+		public void ExportedAluMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(Load("Alu4"));
 
 		[Test]
-		public void ExportedEightBitAdderMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(Compile(Add8Source));
+		public void ExportedEightBitAdderMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(Load("Add8"));
 
 		[Test]
 		public void ExportedNestedFullAdderMatchesTruthTableInIcarusVerilog()
 		{
-			BuildExample("Basics/01_HALF_ADDER.rhdl");
-			AssertMatchesTruthTable(BuildExample("Basics/02_FULL_ADDER.rhdl"));
+			Load("HalfAdder");
+			AssertMatchesTruthTable(Load("FullAdder"));
 		}
 
 		[Test]
-		public void ExportedMuxMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(BuildExample("Basics/03_MUX4.rhdl"));
+		public void ExportedMuxMatchesTruthTableInIcarusVerilog() => AssertMatchesTruthTable(Load("Mux4"));
 
 		// Simulates the exported Verilog with Icarus Verilog against every row of the chip's
 		// truth table. Skipped where iverilog is not installed (e.g. the Unity CI image).
@@ -206,16 +184,6 @@ chip Add8
 			return (process.ExitCode, output);
 		}
 
-		ChipDescription BuildExample(string relativePath) =>
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, relativePath)));
-
-		ChipDescription Compile(string source)
-		{
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, "RHDL failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
+		ChipDescription Load(string fileName) => SavedChips.Load(fileName, library);
 	}
 }

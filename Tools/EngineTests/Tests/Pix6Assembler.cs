@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace DLS.Tests
 {
-	// Assembler for the PIX6 example computer (Tools/EngineTests/Fixtures/RHDL/PIX6/README.md).
+	// Assembler for the PIX6 example computer.
 	// One instruction per line, "label:" on its own line or before an instruction,
 	// ';' comments, numbers in decimal or 0x hex, jump targets by label.
 	public static class Pix6Assembler

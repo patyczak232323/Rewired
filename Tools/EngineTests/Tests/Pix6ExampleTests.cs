@@ -5,14 +5,13 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using NUnit.Framework;
 using UnityEngine;
 
 namespace DLS.Tests
 {
-	// The PIX6 example computer from Tools/EngineTests/Fixtures/RHDL/PIX6 running the programs from its README
+	// The PIX6 example computer running small programs and Snake,
 	// and drawing on the 64 x 64 screen.
 	public class Pix6ExampleTests
 	{
@@ -25,24 +24,13 @@ namespace DLS.Tests
 		[SetUp]
 		public void SetUp()
 		{
-			List<ChipDescription> chips;
-			(library, chips) = CompiledSources.Build(new[] { "Basics/04_DFF.rhdl", "Basics/05_REG4.rhdl", "PIX6/00_REG8.rhdl", "PIX6/01_PIX6.rhdl", "PIX6/02_PIX6_COMPUTER.rhdl" }
-				.Select(source => Path.Combine(ExamplesRoot, source)));
-			pix6 = chips[3];
-			computer = chips[4];
+			(library, _) = SavedChips.LoadProject("Snake");
+			pix6 = library.GetChipDescription("Pix6");
+			computer = SavedChips.Load("Pix6Computer", library);
 		}
 
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
-
-		ChipDescription Build(string relativePath)
-		{
-			string source = File.ReadAllText(Path.Combine(ExamplesRoot, relativePath));
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, $"{relativePath} failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
 
 		TestCircuit Start(uint[] program)
 		{
@@ -99,7 +87,7 @@ namespace DLS.Tests
 		[Test]
 		public void PatternAndDiagonalProgram()
 		{
-			// Program 1 from Tools/EngineTests/Fixtures/RHDL/PIX6/README.md.
+			// One pixel.
 			uint[] program =
 			{
 				0xB000, // 0: PAT
@@ -133,7 +121,7 @@ namespace DLS.Tests
 		[Test]
 		public void MovingDotProgram()
 		{
-			// Program 2 from Tools/EngineTests/Fixtures/RHDL/PIX6/README.md: one frame per loop.
+			// One frame per loop.
 			uint[] program =
 			{
 				0x3F80, // 0: SETC F80
@@ -153,7 +141,7 @@ namespace DLS.Tests
 			Assert.AreEqual(1, picture.Count(p => p != 0), "only the current dot is shown");
 		}
 
-		// ---- Snake (Tools/EngineTests/Fixtures/RHDL/PIX6/snake.pix6) ----
+		// ---- Snake (Tools/EngineTests/Fixtures/Examples/PIX6/snake.pix6) ----
 
 		const uint Right = 1, Up = 2, Left = 4, Down = 8;
 		static readonly uint Head = Rgb(15, 15, 0);

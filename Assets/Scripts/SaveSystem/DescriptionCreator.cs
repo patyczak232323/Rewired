@@ -50,7 +50,7 @@ namespace DLS.SaveSystem
 		}
 
 		// The editor shows and saves a chip at least as large as its pins and name need. A chip
-		// saved smaller (chips built by RHDL are saved at 2 x 2) is therefore the same chip at the
+		// saved smaller (chips built by RHDL in older versions are saved at 2 x 2) is therefore the same chip at the
 		// larger size; returns the description at that size (a copy, if it changes).
 		public static ChipDescription WithEditorSize(ChipDescription saved)
 		{
