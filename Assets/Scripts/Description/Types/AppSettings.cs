@@ -97,6 +97,8 @@ namespace DLS.Description
 
 		// Experimental: keep the circuit's shapes in a GPU buffer instead of rebuilding them every frame.
 		public bool GpuRendering;
+		// Larger text in the bars, panels and menus.
+		public bool LargeText;
 		public ShortcutBinding[] KeyBindings;
 
 		// Example projects that came with Rewired and were already copied into the projects

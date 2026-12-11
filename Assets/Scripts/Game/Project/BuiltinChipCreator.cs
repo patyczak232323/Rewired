@@ -8,7 +8,8 @@ namespace DLS.Game
 {
 	public static class BuiltinChipCreator
 	{
-		static readonly Color ChipCol_SplitMerge = new(0.1f, 0.1f, 0.1f); //new(0.8f, 0.8f, 0.8f);
+		static readonly Color ChipCol_Neutral = new(0.22f, 0.24f, 0.29f);
+		static readonly Color ChipCol_SplitMerge = ChipCol_Neutral;
 
 		public static ChipDescription[] CreateAllBuiltinChipDescriptions()
 		{
@@ -128,7 +129,7 @@ namespace DLS.Game
 
 		static ChipDescription CreateInputKeyChip()
 		{
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			Vector2 size = new Vector2(GridSize, GridSize) * 3;
 
 			PinDescription[] outputPins = { CreatePinDescription("OUT", 0) };
@@ -139,7 +140,7 @@ namespace DLS.Game
 
 		static ChipDescription CreateTristateBuffer()
 		{
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			Vector2 size = new(CalculateGridSnappedWidth(1.5f), GridSize * 5);
 
 			PinDescription[] inputPins = { CreatePinDescription("IN", 0), CreatePinDescription("ENABLE", 1) };
@@ -151,7 +152,7 @@ namespace DLS.Game
 		static ChipDescription CreateClock()
 		{
 			Vector2 size = new(GridHelper.SnapToGrid(1), GridSize * 3);
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			PinDescription[] outputPins = { CreatePinDescription("CLK", 0) };
 
 			return CreateBuiltinChipDescription(ChipType.Clock, size, col, null, outputPins);
@@ -160,7 +161,7 @@ namespace DLS.Game
 		static ChipDescription CreatePulse()
 		{
 			Vector2 size = new(GridHelper.SnapToGrid(1), GridSize * 3);
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			PinDescription[] inputPins = { CreatePinDescription("IN", 0) };
 			PinDescription[] outputPins = { CreatePinDescription("PULSE", 1) };
 
@@ -211,7 +212,7 @@ namespace DLS.Game
 				CreatePinDescription("COL", 7)
 			};
 
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			float height = SubChipInstance.MinChipHeightForPins(inputPins, null);
 			Vector2 size = new(GridSize * 10, height);
 			float displayWidth = size.x - GridSize * 2;
@@ -234,7 +235,7 @@ namespace DLS.Game
 			float width = height;
 			float displayWidth = height - GridSize * 2;
 
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			Vector2 size = new(width, height);
 
 			PinDescription[] inputPins =
@@ -295,7 +296,7 @@ namespace DLS.Game
 			// Large enough that each of the 64 x 64 pixels stays visible.
 			float height = GridSize * 41;
 			Vector2 size = new(height, height);
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 
 			DisplayDescription[] displays =
 			{
@@ -331,7 +332,7 @@ namespace DLS.Game
 			float width = height;
 			float displayWidth = height - GridSize * 2;
 
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			Vector2 size = new(width, height);
 
 
@@ -387,7 +388,7 @@ namespace DLS.Game
 			PinDescription[] inputs = { CreatePinDescription(name + " (Hidden)", 0, bitCount) };
 			PinDescription[] outputs = { CreatePinDescription(name, 1, bitCount) };
 
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 
 			return CreateBuiltinChipDescription(type, BusChipSize(bitCount), col, inputs, outputs, null, NameDisplayLocation.Hidden);
 		}
@@ -403,7 +404,7 @@ namespace DLS.Game
 			float width = height;
 			float displayWidth = height - GridSize * 0.5f;
 
-			Color col = new(0.1f, 0.1f, 0.1f);
+			Color col = ChipCol_Neutral;
 			Vector2 size = new(width, height);
 
 

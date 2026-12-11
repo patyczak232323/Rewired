@@ -29,22 +29,22 @@ namespace DLS.Graphics
 	// Colours, button styles and vector icons shared by the touch interface.
 	public static class MobileTheme
 	{
-		public static Color BarCol => ColHelper.MakeCol255(16, 18, 23);
-		public static Color PanelCol => ColHelper.MakeCol255(21, 24, 31);
-		public static Color CardCol => ColHelper.MakeCol255(31, 35, 45);
-		public static Color LineCol => ColHelper.MakeCol255(44, 49, 62);
+		public static Color BarCol => ColHelper.MakeCol255(22, 25, 32);
+		public static Color PanelCol => ColHelper.MakeCol255(28, 32, 41);
+		public static Color CardCol => ColHelper.MakeCol255(40, 45, 57);
+		public static Color LineCol => ColHelper.MakeCol255(60, 66, 82);
 		public static Color Accent => RewiredUI.Accent;
 		public static Color TextCol => Color.white;
 		public static Color SecondaryTextCol => RewiredUI.SecondaryText;
 		public static Color DimTextCol => RewiredUI.DimText;
 		public static Color WarningCol => new(1f, 0.82f, 0.3f);
 
-		static readonly Color inactiveButtonCol = ColHelper.MakeCol255(28, 31, 39);
-		static readonly Color inactiveTextCol = ColHelper.MakeCol255(98, 105, 124);
+		static readonly Color inactiveButtonCol = ColHelper.MakeCol255(34, 38, 48);
+		static readonly Color inactiveTextCol = ColHelper.MakeCol255(132, 139, 158);
 
-		public static ButtonTheme Neutral => Make(ColHelper.MakeCol255(40, 45, 57), ColHelper.MakeCol255(56, 62, 79), Color.white);
-		public static ButtonTheme Quiet => Make(ColHelper.MakeCol255(28, 32, 41), ColHelper.MakeCol255(46, 52, 66), Color.white);
-		public static ButtonTheme Primary => Make(ColHelper.MakeCol255(76, 110, 245), ColHelper.MakeCol255(98, 130, 255), Color.white);
+		public static ButtonTheme Neutral => Make(ColHelper.MakeCol255(50, 56, 71), ColHelper.MakeCol255(64, 71, 90), Color.white);
+		public static ButtonTheme Quiet => Make(ColHelper.MakeCol255(38, 43, 54), ColHelper.MakeCol255(54, 60, 76), Color.white);
+		public static ButtonTheme Primary => Make(ColHelper.MakeCol255(64, 98, 232), ColHelper.MakeCol255(98, 130, 255), Color.white);
 		public static ButtonTheme Danger => Make(ColHelper.MakeCol255(122, 44, 48), ColHelper.MakeCol255(156, 58, 62), Color.white);
 		public static ButtonTheme Toggle(bool on) => on ? Primary : Neutral;
 

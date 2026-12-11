@@ -511,6 +511,6 @@ namespace DLS.Graphics
 			return frequencyErrorCol;
 		}
 
-		static string CreateShortcutString(string s) => UI.CreateColouredText("  " +s, new Color(1, 1, 1, 0.3f));
+		static string CreateShortcutString(string s) => UI.CreateColouredText("  " +s, new Color(1, 1, 1, 0.6f));
 	}
 }

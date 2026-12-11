@@ -16,7 +16,7 @@ namespace DLS.Graphics
 		const float GroupGap = 0.9f;
 		const float Edge = 0.4f;
 		const float IconWidth = 2.6f;
-		const float MenuWidth = 7.2f;
+		const float MenuWidth = 7.6f;
 		const float SearchWidth = 14f;
 		const float ZoomLabelWidth = 4.4f;
 
@@ -81,11 +81,11 @@ namespace DLS.Graphics
 			float centreY = UI.Height - DesktopLayout.TopBarHeight / 2;
 			string chipName = string.IsNullOrWhiteSpace(project.ActiveDevChipName) ? "NEW CHIP" : project.ActiveDevChipName.ToUpperInvariant();
 			string title = viewingInside ? "INSIDE " + chipName : chipName;
-			DesktopTheme.Text(DesktopTheme.Fit(title, width, 0.62f, true), new Vector2(x, centreY + 0.5f), 0.62f, Color.white, Anchor.TextCentreLeft, true);
+			DesktopTheme.Text(DesktopTheme.Fit(title, width, 0.62f, true), new Vector2(x, centreY + 0.62f), 0.62f, Color.white, Anchor.TextCentreLeft, true);
 
 			// Second line: the project, then what needs attention.
 			const float lineScale = 0.48f;
-			float lineY = centreY - 0.62f;
+			float lineY = centreY - 0.8f;
 			float lineX = x;
 			// Inside a chip: the way in from the chip being edited, e.g. "Cpu8Computer > Cpu8".
 			string first = viewingInside ? string.Join(" > ", project.chipViewStack.Reverse().Select(c => c.ChipName)) + "  •  view only" : project.description.ProjectName;
@@ -230,7 +230,7 @@ namespace DLS.Graphics
 			Color textCol = enabled ? RewiredUI.DimText : new Color(1, 1, 1, 0.3f);
 			MobileTheme.DrawIcon(MobileIcon.Search, search.CentreLeft + Vector2.right * 1.1f, 0.95f, textCol);
 			DesktopTheme.Text("Search", search.CentreLeft + Vector2.right * 2.1f, DesktopTheme.SmallTextScale * 1.1f, textCol);
-			DesktopTheme.Text(Shortcut(ShortcutAction.CommandPalette), search.CentreRight + Vector2.left * 0.7f, DesktopTheme.SmallTextScale, new Color(1, 1, 1, 0.38f), Anchor.TextCentreRight);
+			DesktopTheme.Text(Shortcut(ShortcutAction.CommandPalette), search.CentreRight + Vector2.left * 0.7f, DesktopTheme.SmallTextScale, RewiredUI.DimText, Anchor.TextCentreRight);
 			UI.OverridePreviousBounds(search);
 			DesktopTheme.Hint("Find a part or a command");
 			return x;

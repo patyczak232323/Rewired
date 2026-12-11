@@ -15,8 +15,8 @@ namespace DLS.Graphics
 		public static Color Accent => DrawSettings.ActiveUITheme.MainMenuButtonTheme.buttonCols.hover;
 		public static Color Surface => ColHelper.Darken(DrawSettings.ActiveUITheme.MenuPanelCol, 0.06f);
 		public static Color SurfaceRaised => ColHelper.Darken(DrawSettings.ActiveUITheme.MenuPanelCol, 0.025f);
-		public static Color DimText => new(1, 1, 1, 0.58f);
-		public static Color SecondaryText => new(1, 1, 1, 0.74f);
+		public static Color DimText => new(1, 1, 1, 0.7f);
+		public static Color SecondaryText => new(1, 1, 1, 0.84f);
 		public static Color UnsavedText => Gold;
 		// The gold of the logo: marks what is current or needs attention.
 		public static Color Gold => new(1f, 0.79f, 0.28f);

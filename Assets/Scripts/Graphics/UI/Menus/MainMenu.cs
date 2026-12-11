@@ -30,7 +30,8 @@ namespace DLS.Graphics
 
 		static readonly string[] SettingsWheelFullScreenOptions = { "OFF", "MAXIMIZED", "BORDERLESS", "EXCLUSIVE" };
 		static readonly FullScreenMode[] FullScreenModes = { FullScreenMode.Windowed, FullScreenMode.MaximizedWindow, FullScreenMode.FullScreenWindow, FullScreenMode.ExclusiveFullScreen };
-		static readonly string[] SettingsWheelVSyncOptions = { "DISABLED", "ENABLED" };
+		static readonly string[] SettingsWheelVSyncOptions = { "OFF", "ON" };
+		static readonly string[] SettingsWheelTextOptions = { "NORMAL", "LARGE" };
 		static readonly string[] SettingsWheelRenderingOptions = { "STANDARD", "GPU (BETA)" };
 
 		static readonly Func<string, bool> projectNameValidator = ProjectNameValidator;
@@ -146,7 +147,7 @@ namespace DLS.Graphics
 			RewiredLogo.Draw(logoCentre, logoSize);
 			Vector2 titlePos = new(logoCentre.x + logoSize * RewiredLogo.DrawnFraction / 2 + 1.1f, logoCentre.y + 0.5f);
 			UI.DrawText("REWIRED", FontType.Born2bSporty, 3.6f, titlePos, Anchor.TextCentreLeft, Color.white);
-			DesktopTheme.Text("logic simulator", titlePos + Vector2.down * 2.05f, 0.42f, RewiredUI.DimText);
+			DesktopTheme.Text("logic simulator", titlePos + Vector2.down * 2.15f, 0.42f, RewiredUI.DimText);
 
 			float y = UI.Height - 11;
 			if (SidebarItem("PROJECTS", activeMenuScreen == MenuScreen.Main, ref y)) BackToMain();
@@ -197,8 +198,8 @@ namespace DLS.Graphics
 
 			if (string.IsNullOrEmpty(status)) return;
 			float lineY = y + 1f;
-			List<string> lines = MobileTheme.Wrap(status, SidebarWidth - 3.2f, 0.42f);
-			for (int i = lines.Count - 1; i >= 0; i--, lineY += 1.1f)
+			List<string> lines = DesktopTheme.Wrap(status, SidebarWidth - 3.2f, 0.42f);
+			for (int i = lines.Count - 1; i >= 0; i--, lineY += 1.3f)
 			{
 				DesktopTheme.Text(lines[i], new Vector2(1.6f, lineY), 0.42f, available ? RewiredUI.Gold : RewiredUI.DimText);
 			}
@@ -279,7 +280,7 @@ namespace DLS.Graphics
 		{
 			const int columns = 3;
 			const float gap = 1.3f;
-			const float height = 16f;
+			const float height = 18.2f;
 			width -= 1;
 			Vector2 size = new((width - gap * (columns - 1)) / columns, height);
 
@@ -303,44 +304,47 @@ namespace DLS.Graphics
 			}
 		}
 
+		static readonly (string label, PopupKind popup)[] cardActions =
+		{
+			("RENAME", PopupKind.NamePopup_RenameProject),
+			("COPY", PopupKind.NamePopup_DuplicateProject),
+			("DELETE", PopupKind.DeleteConfirmation)
+		};
+
+		// Heights above a card's bottom edge.
+		const float CardLineY = 3.6f;
+		const float CardNameY = 5.4f;
+		const float CardPictureBottom = 6.8f;
+
 		// Returns true once the project is being opened.
 		static bool DrawProjectCard(int i, Vector2 topLeft, Vector2 size, bool isLayoutPass)
 		{
 			ProjectDescription desc = allProjectDescriptions[i];
 			bool compatible = projectCompatibilities[i].compatible;
 			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
-			Bounds2D actions = Bounds2D.CreateFromTopLeftAndSize(bounds.BottomLeft + Vector2.up * 2.6f, new Vector2(size.x, 2.6f));
-			bool hovered = !isLayoutPass && activePopup == PopupKind.None && UI.MouseInsideBounds(bounds);
-			bool overActions = hovered && UI.MouseInsideBounds(actions);
+			Bounds2D actions = Bounds2D.CreateFromTopLeftAndSize(bounds.BottomLeft + Vector2.up * 2.8f, new Vector2(size.x, 2.8f));
+			bool overActions = !isLayoutPass && UI.MouseInsideBounds(actions);
 
 			bool pressed = DrawCard(bounds, desc.ProjectName, compatible, overActions, ProjectThumbnail.Get(desc));
 			const float pad = 1f;
-			float lineY = bounds.Bottom + 1.3f;
 
-			if (hovered)
+			string warning = compatible ? projectWarnings[i] : projectCompatibilities[i].message;
+			bool hasWarning = !string.IsNullOrEmpty(warning);
+			string line = hasWarning ? warning : projectSummaries[i];
+			DesktopTheme.Text(DesktopTheme.Fit(line, size.x - pad * 2, 0.46f), new Vector2(bounds.Left + pad, bounds.Bottom + CardLineY), 0.46f, hasWarning ? RewiredUI.Gold : RewiredUI.DimText);
+
+			ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Quiet, 0.8f);
+			const float buttonGap = 0.4f;
+			Vector2 buttonSize = new((size.x - pad * 2 - buttonGap * 2) / 3, 1.9f);
+			for (int b = 0; b < cardActions.Length; b++)
 			{
-				ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Neutral, 0.72f);
-				string[] labels = { "RENAME", "COPY", "DELETE" };
-				PopupKind[] popups = { PopupKind.NamePopup_RenameProject, PopupKind.NamePopup_DuplicateProject, PopupKind.DeleteConfirmation };
-				const float buttonGap = 0.4f;
-				Vector2 buttonSize = new((size.x - pad * 2 - buttonGap * 2) / 3, 1.7f);
-				for (int b = 0; b < labels.Length; b++)
+				(string label, PopupKind popup) = cardActions[b];
+				Vector2 pos = new(bounds.Left + pad + b * (buttonSize.x + buttonGap), bounds.Bottom + 1.5f);
+				if (UI.Button(label, theme, pos, buttonSize, compatible || popup == PopupKind.DeleteConfirmation, false, false, Anchor.CentreLeft))
 				{
-					bool enabled = compatible || popups[b] == PopupKind.DeleteConfirmation;
-					Vector2 pos = new(bounds.Left + pad + b * (buttonSize.x + buttonGap), lineY);
-					if (UI.Button(labels[b], theme, pos, buttonSize, enabled, false, false, Anchor.CentreLeft))
-					{
-						selectedProjectIndex = i;
-						activePopup = popups[b];
-					}
+					selectedProjectIndex = i;
+					activePopup = popup;
 				}
-			}
-			else
-			{
-				string warning = compatible ? projectWarnings[i] : projectCompatibilities[i].message;
-				bool hasWarning = !string.IsNullOrEmpty(warning);
-				string line = hasWarning ? warning : projectSummaries[i];
-				DesktopTheme.Text(DesktopTheme.Fit(line, size.x - pad * 2, 0.48f), new Vector2(bounds.Left + pad, lineY), 0.48f, hasWarning ? RewiredUI.Gold : RewiredUI.DimText);
 			}
 
 			UI.OverridePreviousBounds(bounds);
@@ -353,7 +357,7 @@ namespace DLS.Graphics
 		{
 			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
 			bool pressed = DrawCard(bounds, name, true, false, null);
-			DesktopTheme.Text(DesktopTheme.Fit("Example: " + about, size.x - 2, 0.48f), new Vector2(bounds.Left + 1, bounds.Bottom + 1.3f), 0.48f, RewiredUI.DimText);
+			DesktopTheme.Text(DesktopTheme.Fit("Example: " + about, size.x - 2, 0.46f), new Vector2(bounds.Left + 1, bounds.Bottom + CardLineY), 0.46f, RewiredUI.DimText);
 			UI.OverridePreviousBounds(bounds);
 			if (!pressed || isLayoutPass) return false;
 			OpenExample(name);
@@ -368,13 +372,13 @@ namespace DLS.Graphics
 			bool pressed = UI.Button(string.Empty, theme, bounds.TopLeft, bounds.Size, enabled, false, false, Anchor.TopLeft, false, 0, ignoreInputs);
 
 			const float inset = 0.4f;
-			Bounds2D area = new(bounds.BottomLeft + new Vector2(inset, 5f), bounds.TopRight - Vector2.one * inset);
+			Bounds2D area = new(bounds.BottomLeft + new Vector2(inset, CardPictureBottom), bounds.TopRight - Vector2.one * inset);
 			UI.DrawRoundedPanel(area.Centre, area.Size, DrawSettings.ActiveTheme.BackgroundCol);
 			if (picture != null) picture.Draw(Bounds2D.Grow(area, -2f), new Color(0.36f, 0.45f, 0.72f));
 			else RewiredLogo.Draw(area.Centre, 5);
 
 			Color nameCol = enabled ? Color.white : RewiredUI.DimText;
-			DesktopTheme.Text(DesktopTheme.Fit(name, bounds.Width - 2, 0.8f, true), new Vector2(bounds.Left + 1, bounds.Bottom + 3.5f), 0.8f, nameCol, Anchor.TextCentreLeft, true);
+			DesktopTheme.Text(DesktopTheme.Fit(name, bounds.Width - 2, 0.72f, true), new Vector2(bounds.Left + 1, bounds.Bottom + CardNameY), 0.72f, nameCol, Anchor.TextCentreLeft, true);
 			UI.OverridePreviousBounds(bounds);
 			return pressed;
 		}
@@ -465,7 +469,7 @@ namespace DLS.Graphics
 			DrawScreenTitle("SETTINGS", "For all projects. Each project also has its own in PREFS.");
 			float y = ContentTop - 6;
 
-			y = Section("WINDOW", 3, y);
+			y = Section("WINDOW", 4, y);
 			bool resEnabled = EditedAppSettings.fullscreenMode == FullScreenMode.Windowed;
 			Vector2 control = Row("Resolution", resEnabled ? "The size of the window." : "The whole screen. Turn full screen off to choose a size.");
 			int resIndex = UI.WheelSelector(ID_DisplayResolutionWheel, resEnabled ? ResolutionNames : FullScreenResName, control, wheelSize, wheel, Anchor.CentreRight, enabled: resEnabled);
@@ -477,6 +481,9 @@ namespace DLS.Graphics
 
 			control = Row("VSync", "No tearing; the picture waits for the screen.");
 			EditedAppSettings.VSyncEnabled = UI.WheelSelector(EditedAppSettings.VSyncEnabled ? 1 : 0, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
+
+			control = Row("Text size", null);
+			EditedAppSettings.LargeText = UI.WheelSelector(EditedAppSettings.LargeText ? 1 : 0, SettingsWheelTextOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
 
 			y = Section("PERFORMANCE", 1, y);
 			// An experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser.
@@ -533,7 +540,7 @@ namespace DLS.Graphics
 
 		static bool SettingsChanged(AppSettings a, AppSettings b) =>
 			a.ResolutionX != b.ResolutionX || a.ResolutionY != b.ResolutionY || a.fullscreenMode != b.fullscreenMode || a.VSyncEnabled != b.VSyncEnabled ||
-			a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
+			a.LargeText != b.LargeText || a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
 
 		static void DrawKeyBindingsScreen()
 		{

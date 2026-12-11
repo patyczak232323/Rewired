@@ -135,7 +135,7 @@ namespace DLS.Graphics
 					string shortcut = GetMenuShortcutText(i);
 					if (!string.IsNullOrEmpty(shortcut))
 					{
-						Color shortcutCol = new(0.42f, 0.42f, 0.42f, buttonEnabled ? 1f : 0.45f);
+						Color shortcutCol = new(0.66f, 0.68f, 0.74f, buttonEnabled ? 1f : 0.6f);
 						UI.DrawText(
 							shortcut,
 							theme.font,

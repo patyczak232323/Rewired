@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DLS.Game;
 using Seb.Helpers;
 using Seb.Types;
@@ -11,9 +12,9 @@ namespace DLS.Graphics
 	// the screen left for the board.
 	public static class DesktopLayout
 	{
-		public const float TopBarHeight = 3f;
-		public const float PartsPanelWidth = 15f;
-		public const float InspectorWidth = 16.5f;
+		public const float TopBarHeight = 3.4f;
+		public const float PartsPanelWidth = 17f;
+		public const float InspectorWidth = 18.5f;
 
 		const string PrefPartsPanel = "Desktop_PartsPanelOpen";
 		const string PrefInspector = "Desktop_InspectorOpen";
@@ -100,7 +101,7 @@ namespace DLS.Graphics
 	// Buttons and text of the desktop editor's bars and panels.
 	public static class DesktopTheme
 	{
-		public const float ButtonHeight = 2.2f;
+		public const float ButtonHeight = 2.5f;
 		public const float TextScale = 0.66f;
 		public const float SmallTextScale = 0.5f;
 
@@ -151,12 +152,21 @@ namespace DLS.Graphics
 		public static float LabelButtonWidth(string label, ButtonTheme theme, bool withIcon) =>
 			UI.CalculateTextSize(label, theme.fontSize, theme.font).x + (withIcon ? 2.9f : 1.8f);
 
+		// Small text in the bars, panels and menus is drawn this much larger: a little for
+		// everyone, more with large text turned on in the settings.
+		public static float TextZoom => Main.ActiveAppSettings.LargeText ? 1.4f : 1.2f;
+
+		// How much larger the rows that hold that text are.
+		public static float RowZoom => Main.ActiveAppSettings.LargeText ? 1.35f : 1.18f;
+
 		public static void Text(string text, Vector2 pos, float scale, Color col, Anchor anchor = Anchor.TextCentreLeft, bool bold = false) =>
-			MobileTheme.Text(text, pos, scale, col, anchor, bold);
+			MobileTheme.Text(text, pos, scale * TextZoom, col, anchor, bold);
 
-		public static float TextWidth(string text, float scale, bool bold = false) => MobileTheme.TextWidth(text, scale, bold);
+		public static float TextWidth(string text, float scale, bool bold = false) => MobileTheme.TextWidth(text, scale * TextZoom, bold);
 
-		public static string Fit(string text, float width, float scale, bool bold = false) => MobileTheme.Fit(text, width, scale, bold);
+		public static string Fit(string text, float width, float scale, bool bold = false) => MobileTheme.Fit(text, width, scale * TextZoom, bold);
+
+		public static List<string> Wrap(string text, float width, float scale, bool bold = false) => MobileTheme.Wrap(text, width, scale * TextZoom, bold);
 
 		// ---- Hover hints ----
 		// A short label under a button the mouse rests on, with its shortcut. Buttons call Hint
@@ -199,7 +209,7 @@ namespace DLS.Graphics
 
 			const float scale = 0.5f;
 			const float padX = 0.7f;
-			const float height = 1.9f;
+			float height = 1.9f * RowZoom;
 			bool hasShortcut = !string.IsNullOrEmpty(hintShortcut);
 			float textWidth = TextWidth(hintText, scale);
 			float shortcutWidth = hasShortcut ? TextWidth(hintShortcut, scale) + 1.2f : 0;
