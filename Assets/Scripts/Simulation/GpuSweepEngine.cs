@@ -4,9 +4,9 @@ using System.Collections.Generic;
 namespace DLS.Simulation
 {
 	// Evaluates every gate at every gate delay, or every short chain of gates inside a
-	// combinational chip (see GpuConeMapper), with sweep.comp: more work than GpuEventEngine, but
-	// work that the whole card shares.
-	internal sealed class GpuSweepEngine : GpuEngine
+	// combinational chip (see GpuConeMapper), with sweep.comp. That is more work than following
+	// the changes, but work that the whole card shares.
+	internal sealed class GpuSweepEngine : IDisposable
 	{
 		const int PreferredWorkGroupSize = 256;
 		const int MaxConeNands = 8; // more hardly saves sweeps
@@ -31,6 +31,14 @@ namespace DLS.Simulation
 		// For tests: the number of work groups; 0 to find out what is fastest.
 		public static int FixedGroups;
 
+		// Words of Result before the buzzers: whether everything settled, sweeps, sweeps again,
+		// and how many work groups took part (0 = the run ended early).
+		public const int ResultWords = 4;
+
+		public readonly uint[] Result;
+
+		readonly VulkanCompute.Session session;
+		readonly uint[] notDone = new uint[1];
 		readonly int[] parameters;
 		readonly int[] signalOf; // the program's number for each slot
 		readonly int firstValue;
@@ -40,9 +48,6 @@ namespace DLS.Simulation
 		readonly int[] groupCounts;
 		readonly GpuTuner tuner;
 
-		protected override int MemoryBinding => MemoryBuffer;
-
-		// The netlist must not have the cones of GpuEventEngine; this makes its own.
 		public GpuSweepEngine(GpuNetlist netlist, VulkanCompute.Device device, int maxChanges)
 		{
 			Result = new uint[ResultWords + netlist.Buzzers.Count * 2];
@@ -150,7 +155,7 @@ namespace DLS.Simulation
 				bool listA = type is GpuNetlist.Op.MergeBits or GpuNetlist.Op.Join or GpuNetlist.Op.Pixel64;
 				bool signalB = type is GpuNetlist.Op.TriState or GpuNetlist.Op.Merge4To8;
 				ops[nextOp++] = op;
-				ops[nextOp++] = netlist.Ops[i + 1]; // the slot, so that conflicts go as in GpuEventEngine
+				ops[nextOp++] = netlist.Ops[i + 1]; // the slot picks a side of conflicts
 				ops[nextOp++] = listA ? a : signalOf[a];
 				ops[nextOp++] = signalB ? signalOf[b] : b;
 			}
@@ -220,10 +225,11 @@ namespace DLS.Simulation
 			foreach (int n in groupCounts) runs.Add(new[] { initialise, new VulkanCompute.Pass(constant + 1, groups: n) });
 			if (wordCount <= LocalWords && FixedGroups <= 0 && device.SharedMemory >= LocalWords * 8 + 1024) runs.Add(new[] { initialise, new VulkanCompute.Pass(constant + 17) });
 			tuner = new GpuTuner(runs.Count);
-			Session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuSweepKernel.SpirV), workGroupSize, runs.ToArray(), buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
+			session = new VulkanCompute.Session(device, Convert.FromBase64String(GpuSweepKernel.SpirV), workGroupSize, runs.ToArray(), buffers, new[] { ChangesBuffer, ResultBuffer, ParametersBuffer });
 		}
 
-		public override void Run(uint[] changes, int changeCount, bool evaluateAll, int firstFrame, int steps, int clockSteps)
+		// Runs steps. changes holds slots and their new values, in pairs.
+		public void Run(uint[] changes, int changeCount, bool evaluateAll, int firstFrame, int steps, int clockSteps)
 		{
 			if (changeCount > 0)
 			{
@@ -233,7 +239,7 @@ namespace DLS.Simulation
 					signalChanges[i + 1] = changes[i + 1];
 				}
 
-				Session.Write(ChangesBuffer, signalChanges, 0, changeCount * 2);
+				session.Write(ChangesBuffer, signalChanges, 0, changeCount * 2);
 			}
 
 			parameters[8] = changeCount;
@@ -243,17 +249,22 @@ namespace DLS.Simulation
 			parameters[12] = clockSteps;
 
 			tuner.Begin();
-			Session.Write(ParametersBuffer, parameters, 0, parameters.Length);
-			Session.Write(ResultBuffer, notDone, 3, 1);
-			Session.Run(tuner.Choice);
-			Session.Read(ResultBuffer, Result, Result.Length);
+			session.Write(ParametersBuffer, parameters, 0, parameters.Length);
+			session.Write(ResultBuffer, notDone, 3, 1);
+			session.Run(tuner.Choice);
+			session.Read(ResultBuffer, Result, Result.Length);
 			if (Result[3] == 0) throw new TimeoutException("the card's work groups lost each other");
 			tuner.End(steps);
 		}
 
-		public override void ReadValues(uint[] result)
+		public void ReadMemory(uint[] memory, int count) => session.Read(MemoryBuffer, memory, count);
+		public void WriteMemory(uint[] memory, int offset) => session.Write(MemoryBuffer, memory, offset, memory.Length);
+		public void Dispose() => session.Dispose();
+
+		// The state of every slot.
+		public void ReadValues(uint[] result)
 		{
-			Session.Read(WordsBuffer, words, words.Length / 2);
+			session.Read(WordsBuffer, words, words.Length / 2);
 			for (int slot = 0; slot < result.Length; slot++)
 			{
 				int signal = signalOf[slot];
@@ -263,6 +274,29 @@ namespace DLS.Simulation
 			}
 
 			cones.EvaluateLeftOut(result);
+		}
+
+		static T[] NotEmpty<T>(T[] array) => array.Length > 0 ? array : new T[4];
+
+		// The buzzers' slots, then the clocks'.
+		static int[] SlotLists(GpuNetlist netlist, out int clockCount)
+		{
+			List<int> slots = new();
+			foreach ((SimChip _, int frequency, int volume) in netlist.Buzzers)
+			{
+				slots.Add(frequency);
+				slots.Add(volume);
+			}
+
+			clockCount = 0;
+			foreach ((SimChip source, int slot) in netlist.Sources)
+			{
+				if (source.ChipType != Description.ChipType.Clock) continue;
+				slots.Add(slot);
+				clockCount++;
+			}
+
+			return slots.ToArray();
 		}
 	}
 }

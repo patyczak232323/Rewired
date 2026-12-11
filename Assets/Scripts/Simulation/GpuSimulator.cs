@@ -5,12 +5,11 @@ using DLS.Game;
 
 namespace DLS.Simulation
 {
-	// How the graphics card simulates.
+	// When the graphics card simulates.
 	public enum GpuMode
 	{
-		Changes, // GpuEventEngine: evaluates the gates whose inputs changed
-		EveryGate, // GpuSweepEngine: evaluates all of them
-		Auto // EveryGate, or not at all, whichever is faster for the circuit
+		EveryGate = 1, // always
+		Auto = 2 // only circuits that it is faster for
 	}
 
 	// Experimental: runs the simulation on a graphics card (Settings > Simulation), through
@@ -28,13 +27,12 @@ namespace DLS.Simulation
 	{
 		static volatile string selectedDevice = string.Empty;
 		static volatile string status = string.Empty;
-		static volatile GpuMode mode;
+		static volatile GpuMode mode = GpuMode.EveryGate;
 
 		static SimChip root;
 		static GpuNetlist netlist;
-		static GpuEngine engine;
+		static GpuSweepEngine engine;
 		static string engineDevice;
-		static bool engineEvaluatesEveryGate;
 		// Stays set until the selection or the circuit changes, so a failure is not retried on every step.
 		static string failedDevice;
 		static SimChip failedRoot;
@@ -105,10 +103,8 @@ namespace DLS.Simulation
 		internal static bool TryRunSteps(SimChip chip, DevPinInstance[] inputPins, SimAudio audio, int steps)
 		{
 			string device = selectedDevice;
-			GpuMode wanted = mode;
-			bool everyGate = wanted != GpuMode.Changes;
-			if (device.Length > 0 && wanted == GpuMode.Auto && chip != null && !EngineChooser.UseGpu(chip)) device = string.Empty;
-			if (engine != null && (device != engineDevice || everyGate != engineEvaluatesEveryGate || !ReferenceEquals(chip, root) || SimulationReplayRecorder.Enabled)) Release();
+			if (device.Length > 0 && mode == GpuMode.Auto && chip != null && !EngineChooser.UseGpu(chip)) device = string.Empty;
+			if (engine != null && (device != engineDevice || !ReferenceEquals(chip, root) || SimulationReplayRecorder.Enabled)) Release();
 
 			if (device.Length == 0)
 			{
@@ -158,7 +154,7 @@ namespace DLS.Simulation
 			try
 			{
 				Start(chip, found);
-				status = found.Name + (engineEvaluatesEveryGate ? " (every gate)" : string.Empty);
+				status = found.Name;
 				return true;
 			}
 			catch (Exception e)
@@ -170,8 +166,7 @@ namespace DLS.Simulation
 
 		static void Start(SimChip chip, VulkanCompute.Device device)
 		{
-			bool sweep = mode != GpuMode.Changes;
-			netlist = new GpuNetlist(chip, !sweep);
+			netlist = new GpuNetlist(chip);
 			if (netlist.OpCount == 0) throw new NotSupportedException("the circuit has no gates");
 
 			values = netlist.InitialValues.ToArray();
@@ -186,9 +181,8 @@ namespace DLS.Simulation
 			romContents = new uint[netlist.Roms.Count][];
 			for (int i = 0; i < romContents.Length; i++) romContents[i] = (uint[])netlist.Roms[i].chip.InternalState.Clone();
 
-			engine = sweep ? new GpuSweepEngine(netlist, device, maxChanges) : new GpuEventEngine(netlist, device, maxChanges);
+			engine = new GpuSweepEngine(netlist, device, maxChanges);
 			engineDevice = device.Name;
-			engineEvaluatesEveryGate = sweep;
 			root = chip;
 
 			boundInputs = null;
@@ -224,7 +218,7 @@ namespace DLS.Simulation
 			{
 				for (int i = 0; i < netlist.Buzzers.Count; i++)
 				{
-					int at = GpuEngine.ResultWords + i * 2;
+					int at = GpuSweepEngine.ResultWords + i * 2;
 					audio.RegisterNote((int)(result[at] & 0xFF), PinState.GetBitStates(result[at + 1]));
 				}
 			}

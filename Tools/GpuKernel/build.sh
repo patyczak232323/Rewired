@@ -20,5 +20,4 @@ generate() {
 	} > "$here/../../Assets/Scripts/Simulation/$2.cs"
 }
 
-generate simulate_step.comp GpuKernel
 generate sweep.comp GpuSweepKernel

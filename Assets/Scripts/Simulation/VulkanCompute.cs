@@ -109,7 +109,6 @@ namespace DLS.Simulation
 		[UnmanagedFunctionPointer(Call)] delegate void BindPipelineFn(IntPtr command, uint point, ulong pipeline);
 		[UnmanagedFunctionPointer(Call)] delegate void BindSetsFn(IntPtr command, uint point, ulong layout, uint first, uint count, ref ulong sets, uint offsetCount, IntPtr offsets);
 		[UnmanagedFunctionPointer(Call)] delegate void DispatchFn(IntPtr command, uint x, uint y, uint z);
-		[UnmanagedFunctionPointer(Call)] delegate void DispatchIndirectFn(IntPtr command, ulong buffer, ulong offset);
 		[UnmanagedFunctionPointer(Call)] delegate void BarrierFn(IntPtr command, uint sourceStages, uint targetStages, uint flags, uint count, ref Barrier barrier, uint bufferCount, IntPtr buffers, uint imageCount, IntPtr images);
 		[UnmanagedFunctionPointer(Call)] delegate void CopyFn(IntPtr command, ulong source, ulong target, uint count, ref CopyRegion region);
 		[UnmanagedFunctionPointer(Call)] delegate int SubmitFn(IntPtr queue, uint count, ref SubmitInfo info, ulong fence);
@@ -137,7 +136,6 @@ namespace DLS.Simulation
 		static BindPipelineFn bindPipeline;
 		static BindSetsFn bindSets;
 		static DispatchFn dispatch;
-		static DispatchIndirectFn dispatchIndirect;
 		static BarrierFn pipelineBarrier;
 		static CopyFn copyBuffer;
 		static SubmitFn submit;
@@ -211,7 +209,6 @@ namespace DLS.Simulation
 			bindPipeline = Get<BindPipelineFn>("vkCmdBindPipeline");
 			bindSets = Get<BindSetsFn>("vkCmdBindDescriptorSets");
 			dispatch = Get<DispatchFn>("vkCmdDispatch");
-			dispatchIndirect = Get<DispatchIndirectFn>("vkCmdDispatchIndirect");
 			pipelineBarrier = Get<BarrierFn>("vkCmdPipelineBarrier");
 			copyBuffer = Get<CopyFn>("vkCmdCopyBuffer");
 			submit = Get<SubmitFn>("vkQueueSubmit");
@@ -345,20 +342,15 @@ namespace DLS.Simulation
 			}
 		}
 
-		// One pass of a run: the program with its constant 1 set to Constant, in Groups work
-		// groups, or as many as three words of buffer Indirect say from word Offset.
+		// One pass of a run: the program with its constant 1 set to Constant, in Groups work groups.
 		public readonly struct Pass
 		{
 			public readonly int Constant;
-			public readonly int Indirect;
-			public readonly int Offset;
 			public readonly int Groups;
 
-			public Pass(int constant, int indirect = -1, int offset = 0, int groups = 1)
+			public Pass(int constant, int groups = 1)
 			{
 				Constant = constant;
-				Indirect = indirect;
-				Offset = offset;
 				Groups = groups;
 			}
 		}
@@ -497,8 +489,7 @@ namespace DLS.Simulation
 							Pass pass = runs[i][k];
 							if (k > 0) Wait(command);
 							bindPipeline(command, 1, pipelines[pass.Constant]);
-							if (pass.Indirect < 0) dispatch(command, (uint)pass.Groups, 1, 1);
-							else dispatchIndirect(command, buffers[pass.Indirect], (ulong)pass.Offset * 4);
+							dispatch(command, (uint)pass.Groups, 1, 1);
 						}
 
 						End(command);
@@ -522,7 +513,7 @@ namespace DLS.Simulation
 			{
 				using Arena arena = new();
 				ulong size = (ulong)words * 4;
-				const uint usage = 0x20 | 0x100 | 1 | 2; // storage, indirect, and copying from and to
+				const uint usage = 0x20 | 1 | 2; // storage, and copying from and to
 				ulong buffer = Create(createBuffer, arena.Add(new BufferInfo { Type = 12, Size = size, Usage = usage }), destroyBuffer, "vkCreateBuffer");
 				getRequirements(device, buffer, out MemoryRequirements requirements);
 				int type = hostVisible

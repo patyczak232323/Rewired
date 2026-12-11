@@ -4,7 +4,7 @@
 //
 // Evaluates every gate at every gate delay (a sweep), whether or not its inputs changed, from
 // the state before the sweep into a second copy of the state. That is more work than following
-// the changes (simulate_step.comp), but it needs no queue, and all the gates of a sweep are
+// the changes, but it needs no queue, and all the gates of a sweep are
 // independent of each other, so the whole graphics card shares them.
 //
 // The state is an array of words. The first ones hold the outputs of the NANDs, a few bits to a

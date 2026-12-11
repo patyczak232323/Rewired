@@ -61,7 +61,7 @@ namespace DLS.Game
 		static void Run(string[] names, string[] projects, string[][] chips, string device)
 		{
 			StringBuilder lines = new();
-			lines.AppendLine($"{"steps/s",-8}{"CPU",8}{"GPU",8}{"GPU ALL",9}");
+			lines.AppendLine($"{"steps/s",-8}{"CPU",10}{"GPU",10}");
 			try
 			{
 				for (int i = 0; i < names.Length && !stop; i++)
@@ -79,11 +79,10 @@ namespace DLS.Game
 					ChipLibrary library = new(descriptions, Array.Empty<ChipDescription>(), BuiltinChipCreator.CreateAllBuiltinChipDescriptions());
 
 					report = lines + $"{names[i]}...";
-					string cpu = Measure(root, library, string.Empty, false);
-					string gpu = Measure(root, library, device, false);
-					string all = Measure(root, library, device, true);
+					string cpu = Measure(root, library, string.Empty);
+					string gpu = Measure(root, library, device);
 					if (stop) break;
-					lines.AppendLine($"{names[i],-8}{cpu,8}{gpu,8}{all,9}");
+					lines.AppendLine($"{names[i],-8}{cpu,10}{gpu,10}");
 				}
 
 				if (!stop)
@@ -100,18 +99,18 @@ namespace DLS.Game
 			{
 				RewiredEngine.Reset();
 				GpuSimulator.SelectedDevice = Main.ActiveAppSettings.GpuSimulationDevice;
-				GpuSimulator.Mode = (GpuMode)Main.ActiveAppSettings.GpuSimulationMode;
+				GpuSimulator.Mode = Main.ActiveAppSettings.GpuSimulationMode == (int)GpuMode.EveryGate ? GpuMode.EveryGate : GpuMode.Auto;
 			}
 		}
 
-		static string Measure(ChipDescription description, ChipLibrary library, string device, bool everyGate)
+		static string Measure(ChipDescription description, ChipLibrary library, string device)
 		{
 			RewiredEngine.Reset();
 			SimChip root = RewiredEngine.BuildChip(description, library);
 			DevPinInstance[] inputs = description.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
 			DevPinInstance clock = inputs.FirstOrDefault(p => p.Name == "CLK");
 			GpuSimulator.SelectedDevice = device;
-			GpuSimulator.Mode = everyGate ? GpuMode.EveryGate : GpuMode.Changes;
+			GpuSimulator.Mode = GpuMode.EveryGate;
 			RewiredEngine.StepsPerClockTransition = 1;
 
 			int step = 0;
