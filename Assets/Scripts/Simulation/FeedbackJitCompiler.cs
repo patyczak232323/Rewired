@@ -28,6 +28,11 @@ namespace DLS.Simulation
 		// compiled as a whole because preparing them takes long; their subchips still are.
 		internal const int MaxPrimitiveNodeCount = 1 << 16;
 
+		// Arithmetic as large as a multiplier switches most of its gates many times over until
+		// it settles, so such a subchip runs much faster as a program of its own, which
+		// evaluates each gate once. A chip that contains one is not compiled as a whole.
+		const int MaxCombinationalNodeCount = 1024;
+
 		sealed class ProgramHolder
 		{
 			public readonly CompiledFeedbackProgram Program;
@@ -118,6 +123,8 @@ namespace DLS.Simulation
 		{
 			if (root == null || root.ChipType != ChipType.Custom) return null;
 
+			if (HasLargeCombinationalPart(root)) return null;
+
 			Stopwatch timer = Stopwatch.StartNew();
 
 			List<SimPin> localPins = new();
@@ -185,7 +192,7 @@ namespace DLS.Simulation
 					outputs[outputIndex] = primitiveOutputSignals[chip.OutputPins[outputIndex]];
 				}
 
-				nodes[nodeIndex] = new CompiledNode(chip.ChipType, inputs, outputs);
+				nodes[nodeIndex] = new CompiledNode(chip.ChipType, inputs, outputs, chip.InternalState);
 			}
 
 			// This accelerator is intentionally reserved for graphs that really contain a
@@ -218,6 +225,20 @@ namespace DLS.Simulation
 				outputConstants,
 				orderedPrimitiveOutputs.Count,
 				timer.Elapsed.TotalMilliseconds);
+		}
+
+		static bool HasLargeCombinationalPart(SimChip chip)
+		{
+			foreach (SimChip sub in chip.SubChips)
+			{
+				if (sub.CompiledExecutor != null)
+				{
+					if (sub.CompiledExecutor.PrimitiveNodeCount > MaxCombinationalNodeCount) return true;
+				}
+				else if (HasLargeCombinationalPart(sub)) return true;
+			}
+
+			return false;
 		}
 
 		static void CollectLocalGraph(
@@ -317,6 +338,7 @@ namespace DLS.Simulation
 				ChipType.Merge_1To4Bit or
 				ChipType.Merge_1To8Bit or
 				ChipType.Merge_4To8Bit or
+				ChipType.Rom_256x16 or
 				ChipType.Bus_1Bit or
 				ChipType.Bus_4Bit or
 				ChipType.Bus_8Bit or
@@ -369,6 +391,12 @@ namespace DLS.Simulation
 					program.Copy(node.Outputs[0].Slot, Operand(node.Inputs[0]));
 					break;
 
+				case ChipType.Rom_256x16:
+					// A copy: only the ROMs of the chip being edited can change, and that chip
+					// is never one program.
+					program.Rom(node.Outputs[0].Slot, node.Outputs[1].Slot, Operand(node.Inputs[0]), (uint[])node.Contents.Clone());
+					break;
+
 				case ChipType.BusTerminus_1Bit:
 				case ChipType.BusTerminus_4Bit:
 				case ChipType.BusTerminus_8Bit:
@@ -418,9 +446,12 @@ namespace DLS.Simulation
 			public readonly ChipType Type;
 			public readonly SignalRef[] Inputs;
 			public readonly SignalRef[] Outputs;
+			// Of a ROM.
+			public readonly uint[] Contents;
 
-			public CompiledNode(ChipType type, SignalRef[] inputs, SignalRef[] outputs)
+			public CompiledNode(ChipType type, SignalRef[] inputs, SignalRef[] outputs, uint[] contents)
 			{
+				Contents = contents;
 				Type = type;
 				Inputs = inputs;
 				Outputs = outputs;
@@ -573,6 +604,7 @@ namespace DLS.Simulation
 				ChipType.Merge_1To4Bit or
 				ChipType.Merge_1To8Bit or
 				ChipType.Merge_4To8Bit or
+				ChipType.Rom_256x16 or
 				ChipType.Bus_1Bit or
 				ChipType.Bus_4Bit or
 				ChipType.Bus_8Bit or
@@ -712,7 +744,9 @@ namespace DLS.Simulation
 				if (unchanged) return true;
 			}
 
-			int maxSweeps = Math.Max(256, program.PrimitiveNodeCount + 64);
+			// As many as a signal needs to pass through every gate of a small chip. In a large one
+			// they lie side by side, and an oscillation should not run on for seconds.
+			int maxSweeps = Math.Clamp(program.PrimitiveNodeCount + 64, 256, 4096);
 			bool converged = false;
 
 			if (packed)

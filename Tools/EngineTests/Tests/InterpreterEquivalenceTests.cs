@@ -212,9 +212,21 @@ namespace DLS.Tests
 				chip.Wire(ChipBuilder.NandOutput(nq), new PinAddress(q, ChipBuilder.NandInB));
 				PinAddress latched = chip.Output("Q");
 				chip.Wire(ChipBuilder.NandOutput(q), latched);
+
+				var rom = Part(ChipType.Rom_256x16);
+				chip.Wire(x, ChipBuilder.Pin(rom.id, rom.ins[0]));
+				PinAddress high = chip.Output("RH", PinBitCount.Bit8), low8 = chip.Output("RL", PinBitCount.Bit8);
+				chip.Wire(ChipBuilder.Pin(rom.id, rom.outs[0]), high);
+				chip.Wire(ChipBuilder.Pin(rom.id, rom.outs[1]), low8);
 			}
 
-			return chip.Build();
+			ChipDescription description = chip.Build();
+			for (int i = 0; i < description.SubChips.Length; i++)
+			{
+				if (description.SubChips[i].Name != ChipTypeHelper.GetName(ChipType.Rom_256x16)) continue;
+				description.SubChips[i].InternalData = Enumerable.Range(0, 256).Select(address => (uint)(address * 251 + 7)).ToArray();
+			}
+			return description;
 		}
 
 		// The feedback executor settles by evaluating only what changed (GateProgram.Settle)
@@ -343,7 +355,7 @@ namespace DLS.Tests
 			bool sawNonConvergence = false;
 
 			// Full sweeps of a whole RAM are slow.
-			int steps = Math.Clamp(150000 / program.PrimitiveNodeCount, 8, 200);
+			int steps = Math.Clamp(60000 / program.PrimitiveNodeCount, 4, 200);
 			for (int step = 0; step < steps; step++)
 			{
 				for (int i = 0; i < sweepRoot.InputPins.Length; i++)

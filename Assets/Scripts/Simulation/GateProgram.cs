@@ -40,7 +40,10 @@ namespace DLS.Simulation
 			// write = OR of (input k & SingleBitMask) << k over Count inputs from Start
 			MergeBits,
 			// write = a
-			Copy
+			Copy,
+			// write = a byte of a ROM at the address in a: the ROM's number is Arg / 2, and an
+			// odd Arg takes the low byte of the word
+			Rom
 		}
 
 		// The operations as one stream of ints, in program order. Most operations are NANDs of
@@ -51,6 +54,7 @@ namespace DLS.Simulation
 		const int NandRun = 255;
 		readonly int[] code;
 		readonly uint[] constants;
+		readonly uint[][] roms;
 		readonly int operationCount;
 
 		// For Settle: where each operation's fields start in code, whether it belongs to a NAND
@@ -125,6 +129,7 @@ namespace DLS.Simulation
 
 			code = stream.ToArray();
 			constants = constantTable.ToArray();
+			roms = builder.Roms.ToArray();
 			operationCount = count;
 
 			// Index the stream by operation and list the readers of every slot.
@@ -329,10 +334,20 @@ namespace DLS.Simulation
 					case Op.Copy:
 						write[destination] = valueA;
 						break;
+
+					case Op.Rom:
+						write[destination] = ReadRom(code[pc + 4], valueA);
+						break;
 				}
 
 				pc += 6;
 			}
+		}
+
+		uint ReadRom(int argument, uint address)
+		{
+			uint data = roms[argument >> 1][address & 0xFF];
+			return ((argument & 1) != 0 ? data : data >> 8) & 0xFF;
 		}
 
 		// What an operation that is not in a NAND run writes, computed from state, exactly as
@@ -391,6 +406,9 @@ namespace DLS.Simulation
 
 					return result;
 				}
+
+				case Op.Rom:
+					return ReadRom(code[pc + 4], valueA);
 
 				default:
 					return valueA;
@@ -543,6 +561,7 @@ namespace DLS.Simulation
 			internal readonly List<int> Count = new();
 			internal readonly List<int> MergeSlots = new();
 			internal readonly List<uint> MergeConstants = new();
+			internal readonly List<uint[]> Roms = new();
 
 			void Add(Op op, int destination, Operand a, Operand b, int argument = 0, int count = 0)
 			{
@@ -564,6 +583,14 @@ namespace DLS.Simulation
 			public void Nibble(int destination, Operand a, int shift) => Add(Op.Nibble, destination, a, None, shift);
 			public void Merge4To8(int destination, Operand high, Operand low) => Add(Op.Merge4To8, destination, high, low);
 			public void Copy(int destination, Operand a) => Add(Op.Copy, destination, a, None);
+
+			// contents: the 256 words of the ROM, which may not change.
+			public void Rom(int highDestination, int lowDestination, Operand address, uint[] contents)
+			{
+				Roms.Add(contents);
+				Add(Op.Rom, highDestination, address, None, (Roms.Count - 1) * 2);
+				Add(Op.Rom, lowDestination, address, None, (Roms.Count - 1) * 2 + 1);
+			}
 
 			// inputs[k] goes to bit k of the result.
 			public void MergeBits(int destination, Operand[] inputs)
