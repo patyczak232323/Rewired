@@ -97,6 +97,9 @@ namespace DLS.Description
 
 		// Experimental: keep the circuit's shapes in a GPU buffer instead of rebuilding them every frame.
 		public bool GpuRendering;
+		// The language of the interface (Language.Choice); 0 is the computer's.
+		public int Language;
+
 		// Larger text in the bars, panels and menus.
 		public bool LargeText;
 		public ShortcutBinding[] KeyBindings;

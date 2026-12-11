@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DLS.Game;
 using Seb.Helpers;
 using Seb.Types;
 using Seb.Vis;
@@ -258,6 +259,7 @@ namespace DLS.Graphics
 		// Splits text into lines that fit a width, breaking between words.
 		public static List<string> Wrap(string text, float width, float scale, bool bold = false)
 		{
+			text = Language.Translate(text);
 			List<string> lines = new();
 			string line = string.Empty;
 			foreach (string word in (text ?? string.Empty).Split(' '))
@@ -278,6 +280,7 @@ namespace DLS.Graphics
 		// Cuts a label to fit a width, ending it with "..." when shortened.
 		public static string Fit(string text, float width, float scale, bool bold = false)
 		{
+			text = Language.Translate(text);
 			if (string.IsNullOrEmpty(text) || TextWidth(text, scale, bold) <= width) return text;
 			for (int len = text.Length - 1; len > 1; len--)
 			{

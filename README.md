@@ -41,12 +41,14 @@ The app checks for new releases on startup and can update itself on Windows, Lin
 
 - The usual editor: place gates, wire them up, pack them into your own chips, nest those as deep as you like.
 - A rewritten simulator. It's deterministic, so the same circuit does the same thing every time. Combinational parts get compiled (JIT) and small ones get cached as lookup tables, which makes big designs a lot faster.
+- A PORT chip that talks to programs on your computer over TCP, and ROMs that load their contents from a file ([how](#programs-and-ports)).
+- In English and Polish.
 - Truth tables for combinational chips. You can save one as a test.
 - Breakpoints on pins: stop when a pin changes, rises, falls or hits a value.
 - Waveforms, replay and some diagnostics for when a circuit won't settle.
 - A 64×64 colour screen (4 bits per channel, double-buffered).
 - Export to Verilog, SVG and PNG.
-- Ctrl+K searches parts and commands, F1 lists every shortcut.
+- Ctrl+K searches parts and commands, F1 lists every shortcut. Menus work with Tab and Enter.
 - A touch UI for phones and tablets, with on-screen keys so you can play Snake without a keyboard.
 
 <p align="center"><img src="Docs/images/main-menu.png" alt="Start screen with recent projects and the example projects" width="700"></p>
@@ -59,6 +61,31 @@ Four projects get installed the first time you start Rewired. All of them are NA
 - **CPU8**: an 8-bit single-cycle CPU with its own ROM and RAM.
 - **Core8**: an 8-bit processor core.
 - **PIX8**: an 8-bit computer built part by part (ALU with a multiplier, RAM, stack, subroutines, screen, keys, sound), running a 3D cube you turn with W A S D. The parts and the instruction set are described in [`Tools/EngineTests/Fixtures/Examples/PIX8`](Tools/EngineTests/Fixtures/Examples/PIX8/README.md).
+
+## Programs and ports
+
+**A ROM from a file.** Right-click a ROM, choose Edit, press Open folder and put a file there. Then pick it under Program file. When the file changes, the ROM loads it again and the simulation starts over, so you can keep your own assembler running next to Rewired. First word says where in the file the ROM starts, for programs that fill several ROMs (0, 256, 512...).
+
+- `.hex` or `.txt`: 16-bit words in hexadecimal, separated by spaces or lines. `;`, `#` and `//` start comments, `@100` jumps to word 100 (hexadecimal) and `16*0` is sixteen zeros. Files from Logisim and Verilog's `$readmemh` work.
+- `.bin`: two bytes per word, the low byte first.
+
+**The PORT chip** lets a circuit exchange bytes with any program that can open a TCP connection to `127.0.0.1`. Right-click it and choose Edit to set the port number (5050 to start with). Only programs on the same computer can connect.
+
+| Pin | |
+|---|---|
+| SEND, WRITE | on a rising CLOCK edge with WRITE high, the byte on SEND goes out |
+| DATA, READY | the oldest byte that came in; READY is low when there is none |
+| READ | on a rising CLOCK edge with READ high, that byte is done with and DATA shows the next |
+| CONNECTED | high while a program is connected |
+
+For example, in Python:
+
+```python
+import socket
+port = socket.create_connection(("127.0.0.1", 5050))
+port.sendall(b"hello")
+print(port.recv(100))
+```
 
 ## Compatibility with Digital Logic Sim
 

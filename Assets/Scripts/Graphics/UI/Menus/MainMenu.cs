@@ -368,7 +368,7 @@ namespace DLS.Graphics
 			bool overActions = !isLayoutPass && UI.MouseInsideBounds(actions);
 			bool pressed = DrawRow(topLeft, width - actionsWidth, allProjectNames[i], hasWarning ? warning : about, hasWarning, compatible, overActions, width);
 
-			ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Neutral, 0.8f);
+			ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Neutral, 0.9f);
 			for (int b = 0; b < projectActions.Length; b++)
 			{
 				(string label, PopupKind popup) = projectActions[b];
@@ -496,9 +496,14 @@ namespace DLS.Graphics
 			float right = left + width - 1.2f;
 			Vector2 wheelSize = new(30, 2.4f);
 
-			y = Section("WINDOW", 4, y);
+			y = Section("WINDOW", 5, y);
+			Vector2 control = Row("Language", null);
+			int languageOld = Language.IsPolish ? 1 : 0;
+			int languageNew = UI.WheelSelector(languageOld, languageNames, control, wheelSize, wheel, Anchor.CentreRight);
+			if (languageNew != languageOld) ChooseLanguage(languageNew == 1 ? Language.Choice.Polish : Language.Choice.English);
+
 			bool resEnabled = EditedAppSettings.fullscreenMode == FullScreenMode.Windowed;
-			Vector2 control = Row("Resolution", resEnabled ? "The size of the window." : "Turn full screen off to choose.");
+			control = Row("Resolution", resEnabled ? "The size of the window." : "Turn full screen off to choose.");
 			int resIndex = UI.GetWheelSelectorState(ID_DisplayResolutionWheel).index;
 			if (resEnabled) resIndex = UI.WheelSelector(ID_DisplayResolutionWheel, ResolutionNames, control, wheelSize, wheel, Anchor.CentreRight);
 			else DesktopTheme.Text(ResolutionToString(Main.FullScreenResolution), control + Vector2.left * 0.4f, 0.66f, RewiredUI.DimText, Anchor.TextCentreRight);
@@ -514,15 +519,14 @@ namespace DLS.Graphics
 			control = Row("Text size", null);
 			EditedAppSettings.LargeText = UI.WheelSelector(EditedAppSettings.LargeText ? 1 : 0, SettingsWheelTextOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
 
-			y = Section("PERFORMANCE", 1, y);
+			y = Section("PERFORMANCE", 2, y);
 			// An experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser.
 			bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
 			control = Row("Rendering", "GPU: smoother with big circuits.");
 			int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, control, wheelSize, wheel, Anchor.CentreRight, enabled: gpuAvailable);
 			if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
 
-			y = Section("UPDATES", 1, y);
-			control = Row("Check for updates", "Looks for a newer version when Rewired starts.");
+			control = Row("Check for new versions", "Looks for a newer version when Rewired starts.");
 			EditedAppSettings.DisableUpdateCheck = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 0;
 
 			settingsWhenOpened ??= EditedAppSettings;
@@ -543,12 +547,12 @@ namespace DLS.Graphics
 			// A card with room for a number of rows; returns where the next section starts.
 			float Section(string title, int rows, float top)
 			{
-				const float titleHeight = 2.6f;
+				const float titleHeight = 2.3f;
 				float height = titleHeight + rows * RowHeight + 0.6f;
 				UI.DrawRoundedPanel(new Vector2(left, top), new Vector2(width, height), MobileTheme.PanelCol, Anchor.TopLeft, 0.45f);
 				DesktopTheme.Text(title, new Vector2(left + 1.2f, top - titleHeight / 2 - 0.1f), 0.5f, RewiredUI.Gold, Anchor.TextCentreLeft, true);
 				rowTop = top - titleHeight;
-				return top - height - 1.2f;
+				return top - height - 0.9f;
 			}
 
 			// The next row of the section: its name and a line on what it does. Returns the right
@@ -564,7 +568,18 @@ namespace DLS.Graphics
 			}
 		}
 
-		const float RowHeight = 3.7f;
+		static readonly string[] languageNames = { "English", "Polski" };
+
+		// Takes effect at once, without APPLY.
+		static void ChooseLanguage(Language.Choice choice)
+		{
+			EditedAppSettings.Language = (int)choice;
+			AppSettings settings = Main.ActiveAppSettings;
+			settings.Language = (int)choice;
+			Main.SaveAppSettings(settings);
+		}
+
+		const float RowHeight = 3.2f;
 		static float rowTop; // of the next row in the settings
 
 		static bool SettingsChanged(AppSettings a, AppSettings b) =>

@@ -351,10 +351,10 @@ namespace DLS.Graphics
 			headerTheme.textCols.inactive = Color.white;
 
 			// Wide enough for the longest entry; padding alone does not cover names past the pad length.
-			float menuWidth = Draw.CalculateTextBoundsSize(contextMenuHeader, theme.fontSize, theme.font).x + 1;
+			float menuWidth = UI.CalculateTextSize(contextMenuHeader, theme.fontSize, theme.font).x + 1;
 			foreach (MenuEntry entry in menuEntries)
 			{
-				menuWidth = Mathf.Max(menuWidth, Draw.CalculateTextBoundsSize(entry.Text, theme.fontSize, theme.font).x + 1);
+				menuWidth = Mathf.Max(menuWidth, UI.CalculateTextSize(entry.Text, theme.fontSize, theme.font).x + 1);
 			}
 
 			Draw.ID panelID = UI.ReservePanel();

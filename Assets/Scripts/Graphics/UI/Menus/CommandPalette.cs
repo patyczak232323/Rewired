@@ -266,6 +266,7 @@ namespace DLS.Graphics
 
 			void AddCommandWithDetail(string label, ShortcutAction? shortcut, string detail, Action run, bool enabled)
 			{
+				label = Language.Translate(label); // so that it is found by its name in either language
 				int score = SearchRanking.Score(label, query);
 				if (score == SearchRanking.NoMatch) return;
 				if (shortcut.HasValue)

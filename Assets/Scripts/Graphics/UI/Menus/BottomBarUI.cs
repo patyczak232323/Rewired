@@ -101,7 +101,7 @@ namespace DLS.Graphics
 			float maxShortcutWidth = 0;
 			for (int i = 0; i < menuButtonNames.Length; i++)
 			{
-				maxLabelWidth = Mathf.Max(maxLabelWidth, Draw.CalculateTextBoundsSize(menuButtonNames[i].AsSpan(), theme.fontSize, theme.font).x);
+				maxLabelWidth = Mathf.Max(maxLabelWidth, UI.CalculateTextSize(menuButtonNames[i], theme.fontSize, theme.font).x);
 				string shortcut = GetMenuShortcutText(i);
 				if (!string.IsNullOrEmpty(shortcut))
 				{

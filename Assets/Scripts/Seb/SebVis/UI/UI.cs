@@ -16,6 +16,9 @@ namespace Seb.Vis.UI
 
 		public delegate void ScrollViewDrawElementFunc(Vector2 topLeft, float width, int index, bool isLayoutOnly);
 
+		// Puts a text in the language of the interface. Every text the UI draws goes through it.
+		public static Func<string, string> Translate = text => text;
+
 		const string MString = "M";
 
 		// How round the corners of buttons and panels are, in UI units.
@@ -424,6 +427,7 @@ namespace Seb.Vis.UI
 
 		public static void DrawText(string text, FontType font, float fontSize, Vector2 pos, Anchor anchor, Color col)
 		{
+			text = Translate(text);
 			if (IsRendering)
 			{
 				Draw.Text(font, text, fontSize * scale, UIToScreenSpace(pos), anchor, col);
@@ -432,6 +436,8 @@ namespace Seb.Vis.UI
 			TextRenderer.BoundingBox bounds = Draw.CalculateTextBounds(text.AsSpan(), font, fontSize, pos, anchor);
 			OnFinishedDrawingUIElement(bounds.Centre, bounds.Size);
 		}
+
+		public static Vector2 CalculateTextSize(string text, float fontSize, FontType font) => Draw.CalculateTextBoundsSize(Translate(text).AsSpan(), fontSize, font);
 
 		public static Vector2 CalculateTextSize(ReadOnlySpan<char> text, float fontSize, FontType font) => Draw.CalculateTextBoundsSize(text, fontSize, font);
 
@@ -581,7 +587,7 @@ namespace Seb.Vis.UI
 				{
 					float fontSize_ss = theme.fontSize * scale;
 					bool showDefaultText = string.IsNullOrEmpty(state.text) || !Application.isPlaying;
-					string displayString = showDefaultText ? defaultText : state.text;
+					string displayString = showDefaultText ? Translate(defaultText) : state.text;
 
 					Color textCol = showDefaultText ? theme.defaultTextCol : theme.textCol;
 					Draw.Text(theme.font, displayString, fontSize_ss, textCentreLeft_ss, Anchor.TextCentreLeft, textCol);
@@ -876,7 +882,7 @@ namespace Seb.Vis.UI
 			// Optionally resize button to fit text (given size is treated as padding in this case; text assumed single line)
 			if (fitTextX || fitTextY)
 			{
-				float minSizeX = Draw.CalculateTextBoundsSize(text.AsSpan(), theme.fontSize, theme.font).x;
+				float minSizeX = CalculateTextSize(text, theme.fontSize, theme.font).x;
 				float minSizeY = Draw.CalculateTextBoundsSize(MString.AsSpan(), theme.fontSize, theme.font).y;
 				float padX = minSizeY * theme.paddingScale.x;
 				float padY = minSizeY * theme.paddingScale.y;
@@ -916,7 +922,7 @@ namespace Seb.Vis.UI
 				{
 					Anchor textAnchor = leftAlignText ? Anchor.TextCentreLeft : Anchor.TextFirstLineCentre;
 					Vector2 textPos = leftAlignText ? ss.centre + Vector2.right * (-ss.size.x / 2 + textOffsetX * scale) : ss.centre + Vector2.right * (textOffsetX * scale);
-					Draw.Text(theme.font, text, fontSize_ss, textPos, textAnchor, textCol);
+					Draw.Text(theme.font, Translate(text), fontSize_ss, textPos, textAnchor, textCol);
 				}
 
 				if (hasKeyboardFocus) DrawKeyboardFocus(centre, size);
@@ -1063,7 +1069,7 @@ namespace Seb.Vis.UI
 			// Optionally resize button to fit text (given size is treated as padding in this case; text assumed single line)
 			if (fitTextX || fitTextY)
 			{
-				float minSizeX = Draw.CalculateTextBoundsSize(text.AsSpan(), theme.fontSize, theme.font).x;
+				float minSizeX = CalculateTextSize(text, theme.fontSize, theme.font).x;
 				float minSizeY = Draw.CalculateTextBoundsSize(MString.AsSpan(), theme.fontSize, theme.font).y;
 				float padX = minSizeY * theme.paddingScale.x;
 				float padY = minSizeY * theme.paddingScale.y;
@@ -1199,7 +1205,7 @@ namespace Seb.Vis.UI
 			if (elements.Length is < 2 or > 4) return false;
 
 			float widest = 0;
-			foreach (string element in elements) widest = Mathf.Max(widest, Draw.CalculateTextBoundsSize(element.AsSpan(), fontSize, theme.buttonTheme.font).x);
+			foreach (string element in elements) widest = Mathf.Max(widest, CalculateTextSize(element, fontSize, theme.buttonTheme.font).x);
 			float room = size.x / elements.Length - 0.9f;
 			if (widest > room) fontSize *= room / widest;
 			const float smallestReadable = 0.8f;

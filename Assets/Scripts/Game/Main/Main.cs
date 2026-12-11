@@ -84,6 +84,7 @@ namespace DLS.Game
 		public static void SaveAppSettings(AppSettings settings)
 		{
 			ActiveAppSettings = AppSettings.Normalize(settings);
+			Language.Set((Language.Choice)ActiveAppSettings.Language);
 			Saver.SaveAppSettings(ActiveAppSettings);
 		}
 
@@ -110,6 +111,7 @@ namespace DLS.Game
 			newSettings = AppSettings.Normalize(newSettings);
 			// Save new settings
 			ActiveAppSettings = newSettings;
+			Language.Set((Language.Choice)newSettings.Language);
 			Saver.SaveAppSettings(newSettings);
 			// Apply settings to app. Window size and mode are desktop settings: on a phone
 			// SetResolution fixes the drawing surface to the size the screen had at start-up, so
