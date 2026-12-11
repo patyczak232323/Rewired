@@ -9,7 +9,8 @@ namespace DLS.Simulation
 	// A register is the same few gates repeated for every bit, and a clock edge changes all of
 	// the bits' copies of a gate in the same sweep. Here such gates are the lanes (bits) of one
 	// uint: one AND-NOT evaluates them all. Every gate is still simulated, in the same sweep
-	// and with the same result as in GateProgram.Settle, only up to 32 at a time.
+	// and with the same result as in GateProgram.Settle, only up to 32 at a time. Larger
+	// groups are rows of words, evaluated by one record.
 	//
 	// Nothing here knows about registers. Any NANDs may share a word: a word's two operands are
 	// words that hold, lane by lane, what its gates read. An operand is another gate word where
@@ -28,7 +29,8 @@ namespace DLS.Simulation
 	{
 		// Smaller groups do not pay for their wiring.
 		const int MinLanes = 4;
-		const int MaxLanes = 32;
+		const int WordLanes = 32;
+		const int MaxLanes = 8 * WordLanes;
 
 		readonly GateProgram program;
 
@@ -46,9 +48,10 @@ namespace DLS.Simulation
 		readonly List<(int slot, int twin)> twins = new();
 
 		// One record per operation (a gate word or a single operation); lists name it by offset.
-		// [operandA, operandB, destination, lane mask, firstReader, endReader, firstLink, endLink]
-		// For a word, firstLink and endLink are its range of blocks instead. operandA is negative
-		// for an operation that is not a NAND:
+		// [operandA, operandB, destination, lane mask, number of words]
+		// More than one word: the operands and the destination are the first of as many words
+		// in a row, and the mask is that of the last one. operandA is negative for an
+		// operation that is not a NAND:
 		// - SingleOperation: operandB is its index.
 		// - Split: a split word of the bus in slot operandB.
 		// - Merge, MergeReversed: lanes of the word operandB as a bus; the mask field holds the
@@ -57,7 +60,7 @@ namespace DLS.Simulation
 		const int Split = -2;
 		const int Merge = -3;
 		const int MergeReversed = -4;
-		const int Stride = 8;
+		const int Stride = 5;
 		readonly int[] table;
 
 		// The records that read each slot or word.
@@ -74,6 +77,8 @@ namespace DLS.Simulation
 		// Shorter rows of lanes are linked slot by slot.
 		const int MinBlock = 3;
 		readonly int[] blocks;
+		// The range in blocks of each gate and split word.
+		readonly int[] blockStart;
 
 		// Working memory of Settle, shared by the executors: empty between converged settles.
 		readonly bool[] dirty;
@@ -165,19 +170,21 @@ namespace DLS.Simulation
 			return same;
 		}
 
-		// Groups of NANDs that are likely to change together: gates that look the same from
-		// their inputs back (a few gates deep), in program order, so the lanes of the groups
-		// line up where a circuit repeats a part for every bit.
+		// Groups of NANDs that are likely to change together: gates that look the same, with
+		// the few gates before and behind them. They are in program order, so the lanes of the
+		// groups line up where a circuit repeats a part for every bit.
 		static List<int[]> FindGroups(GateProgram program, int slotCount, int[] same)
 		{
 			int count = program.OperationCount;
+			// Looking further would tell the cells of a RAM apart by the address that selects them.
+			const int forward = 4;
+			const int backward = 3;
 			ulong[] look = new ulong[slotCount];
 			ulong[] next = new ulong[slotCount];
-			for (int slot = 0; slot < slotCount; slot++) look[slot] = next[slot] = Mix(17, (ulong)slot);
+			for (int slot = 0; slot < slotCount; slot++) look[slot] = next[slot] = 5;
 			for (int i = 0; i < count; i++) look[program.DestinationOf(i)] = 1;
 
-			const int depth = 24;
-			for (int round = 0; round < depth; round++)
+			for (int round = 0; round < forward; round++)
 			{
 				for (int i = 0; i < count; i++)
 				{
@@ -191,6 +198,25 @@ namespace DLS.Simulation
 
 				(look, next) = (next, look);
 			}
+
+			// The same for the gates behind: ahead sums up the readers of a slot.
+			ulong[] ahead = new ulong[slotCount];
+			for (int round = 0; round < backward; round++)
+			{
+				ulong[] before = (ulong[])ahead.Clone();
+				Array.Clear(ahead, 0, ahead.Length);
+				for (int i = 0; i < count; i++)
+				{
+					int slot = program.DestinationOf(i);
+					if (same[slot] != slot) continue;
+					ulong hash = Mix((ulong)program.KindOf(i) + 2, before[slot]);
+					foreach (int operand in program.OperandsOfOperation(i))
+					{
+						if (operand >= 0) ahead[same[operand]] += hash;
+					}
+				}
+			}
+			for (int slot = 0; slot < slotCount; slot++) look[slot] = Mix(look[slot], ahead[slot]);
 
 			Dictionary<ulong, List<int>> alike = new();
 			List<List<int>> inOrder = new();
@@ -229,7 +255,6 @@ namespace DLS.Simulation
 			this.program = program;
 			this.slotCount = slotCount;
 			LaneCount = laneCount;
-			gateWordCount = groups.Count;
 
 			laneSlots = new int[groups.Count][];
 			// The operations that get no record of their own.
@@ -250,39 +275,47 @@ namespace DLS.Simulation
 			}
 
 			List<int[]> splits = FindSplits(program, slotCount, grouped, out List<int> buses);
-			laneSlots = new int[groups.Count + splits.Count][];
+			List<int[]> laneSlotList = new();
+			Dictionary<string, int> words = new();
+			int[] firstWord = new int[groups.Count];
+			for (int g = 0; g < groups.Count; g++)
+			{
+				int[] slots = Array.ConvertAll(groups[g], program.DestinationOf);
+				foreach (int operation in groups[g]) grouped[operation] = true;
+				firstWord[g] = laneSlotList.Count;
+				words.Add(string.Join(",", slots), slotCount + firstWord[g]);
+				for (int lane = 0; lane < slots.Length; lane += WordLanes)
+				{
+					laneSlotList.Add(slots.AsSpan(lane, Math.Min(WordLanes, slots.Length - lane)).ToArray());
+				}
+			}
+			gateWordCount = laneSlotList.Count;
+			foreach (int[] slots in splits)
+			{
+				words.Add(string.Join(",", slots), slotCount + laneSlotList.Count);
+				laneSlotList.Add(slots);
+			}
+			laneSlots = laneSlotList.ToArray();
+
 			int[] wordOfSlot = new int[slotCount];
 			int[] laneOfSlot = new int[slotCount];
 			Array.Fill(wordOfSlot, -1);
-			Dictionary<string, int> words = new();
 			for (int w = 0; w < laneSlots.Length; w++)
 			{
-				if (w < groups.Count)
-				{
-					laneSlots[w] = new int[groups[w].Length];
-					for (int lane = 0; lane < groups[w].Length; lane++)
-					{
-						grouped[groups[w][lane]] = true;
-						laneSlots[w][lane] = program.DestinationOf(groups[w][lane]);
-					}
-				}
-				else laneSlots[w] = splits[w - groups.Count];
-
 				for (int lane = 0; lane < laneSlots[w].Length; lane++)
 				{
 					if (laneSlots[w][lane] < 0) continue;
 					wordOfSlot[laneSlots[w][lane]] = w;
 					laneOfSlot[laneSlots[w][lane]] = lane;
 				}
-				words.Add(string.Join(",", laneSlots[w]), slotCount + w);
 			}
 
 			int wordCount = laneSlots.Length;
-			List<(int a, int b, int destination, uint mask)> records = new();
+			List<(int a, int b, int destination, uint mask, int words)> records = new();
 			List<(int source, int record)> reads = new();
 
 			// How many of the slots from the given one on lie side by side in one word, as they
-			// do in the list (step 1) or the other way round (step -1).
+			// do in the list (step 1) or the other way round (step -1), up to a word boundary.
 			int RowLength(IReadOnlyList<int> slots, int from, out int step)
 			{
 				step = 1;
@@ -294,7 +327,7 @@ namespace DLS.Simulation
 				foreach (int direction in new[] { 1, -1 })
 				{
 					int length = 1;
-					while (from + length < slots.Count && slots[from + length] >= 0 &&
+					while (from + length < slots.Count && (from + length) % WordLanes != 0 && slots[from + length] >= 0 &&
 					       wordOfSlot[slots[from + length]] == word &&
 					       laneOfSlot[slots[from + length]] == lane + length * direction) length++;
 					if (length <= best) continue;
@@ -308,17 +341,20 @@ namespace DLS.Simulation
 			Dictionary<(int slot, int word), uint> linkLanes = new();
 			List<(int source, int[] block)> blockList = new();
 
-			// The word that holds the given slots in its lanes: the gate or split word with
-			// exactly these, or a wiring word. Every lane of the same slot needs no lane order.
+			// The first of the words that hold the given slots in their lanes: the gate or split
+			// words with exactly these, or wiring words. Every lane of the same slot needs no lane order.
 			int WordOf(int[] slots)
 			{
 				bool one = Array.TrueForAll(slots, s => s == slots[0]);
-				string key = one ? "all " + slots[0] : string.Join(",", slots);
+				int count = (slots.Length + WordLanes - 1) / WordLanes;
+				string key = one ? "all " + slots[0] + " " + count : string.Join(",", slots);
 				if (words.TryGetValue(key, out int word)) return word;
 
-				word = slotCount + wordCount++;
+				word = slotCount + wordCount;
+				wordCount += count;
 				words.Add(key, word);
-				for (int lane = 0; lane < (one ? 1 : slots.Length); lane++)
+				// A slot that all lanes stand for is linked once to each word.
+				for (int lane = 0; lane < slots.Length; lane += one ? WordLanes : 1)
 				{
 					int step = 1;
 					int row = one ? 0 : RowLength(slots, lane, out step);
@@ -326,14 +362,15 @@ namespace DLS.Simulation
 					{
 						int source = wordOfSlot[slots[lane]];
 						int firstLane = Math.Min(laneOfSlot[slots[lane]], laneOfSlot[slots[lane + row - 1]]);
-						blockList.Add((slotCount + source, new[] { word, firstLane, lane, unchecked((int)LaneMask(row)), row, step < 0 ? 1 : 0 }));
+						blockList.Add((slotCount + source, new[] { word + lane / WordLanes, firstLane, lane % WordLanes, unchecked((int)LaneMask(row)), row, step < 0 ? 1 : 0 }));
 						lane += row - 1;
 						continue;
 					}
 
 					visible[slots[lane]] = true;
-					linkLanes.TryGetValue((slots[lane], word), out uint others);
-					linkLanes[(slots[lane], word)] = one ? 0 : others | (1u << lane);
+					(int, int) link = (slots[lane], word + lane / WordLanes);
+					linkLanes.TryGetValue(link, out uint others);
+					linkLanes[link] = one ? 0 : others | (1u << (lane % WordLanes));
 				}
 				return word;
 			}
@@ -344,9 +381,13 @@ namespace DLS.Simulation
 				int[] slotsA = new int[lanes], slotsB = new int[lanes];
 				for (int lane = 0; lane < lanes; lane++) Operands(groups[g][lane], out slotsA[lane], out slotsB[lane]);
 				int a = WordOf(slotsA), b = WordOf(slotsB);
-				reads.Add((a, records.Count));
-				if (a != b) reads.Add((b, records.Count));
-				records.Add((a, b, slotCount + g, LaneMask(lanes)));
+				int count = (lanes + WordLanes - 1) / WordLanes;
+				for (int w = 0; w < count; w++)
+				{
+					reads.Add((a + w, records.Count));
+					if (a != b) reads.Add((b + w, records.Count));
+				}
+				records.Add((a, b, slotCount + firstWord[g], LaneMask(lanes - (count - 1) * WordLanes), count));
 			}
 
 			for (int i = 0; i < splits.Count; i++)
@@ -358,19 +399,19 @@ namespace DLS.Simulation
 				}
 				visible[buses[i]] = true;
 				reads.Add((buses[i], records.Count));
-				records.Add((Split, buses[i], slotCount + groups.Count + i, mask));
+				records.Add((Split, buses[i], slotCount + gateWordCount + i, mask, 1));
 			}
 
 			for (int i = 0; i < program.OperationCount; i++)
 			{
 				if (grouped[i]) continue;
-				if (program.IsMerge(i, out List<int> bits) && bits[0] >= 0 && wordOfSlot[bits[0]] < groups.Count &&
+				if (program.IsMerge(i, out List<int> bits) && bits[0] >= 0 && wordOfSlot[bits[0]] < gateWordCount &&
 				    RowLength(bits, 0, out int direction) == bits.Count)
 				{
 					int word = slotCount + wordOfSlot[bits[0]];
 					int firstLane = Math.Min(laneOfSlot[bits[0]], laneOfSlot[bits[bits.Count - 1]]);
 					reads.Add((word, records.Count));
-					records.Add((direction < 0 ? MergeReversed : Merge, word, program.DestinationOf(i), (uint)(firstLane | (bits.Count << 8))));
+					records.Add((direction < 0 ? MergeReversed : Merge, word, program.DestinationOf(i), (uint)(firstLane | (bits.Count << 8)), 1));
 					continue;
 				}
 
@@ -384,7 +425,7 @@ namespace DLS.Simulation
 					reads.Add((operand, records.Count));
 				}
 
-				records.Add((a, b, program.DestinationOf(i), 1u));
+				records.Add((a, b, program.DestinationOf(i), 1u, 1));
 			}
 
 			StateLength = slotCount + wordCount;
@@ -417,7 +458,7 @@ namespace DLS.Simulation
 			// The blocks, in the order of the words they come from.
 			blockList.Sort((x, y) => x.source.CompareTo(y.source));
 			blocks = new int[blockList.Count * BlockStride];
-			int[] blockStart = new int[wordCount + 1];
+			blockStart = new int[wordCount + 1];
 			for (int i = 0; i < blockList.Count; i++)
 			{
 				blockList[i].block.CopyTo(blocks, i * BlockStride);
@@ -426,26 +467,23 @@ namespace DLS.Simulation
 			for (int w = 0; w < wordCount; w++) blockStart[w + 1] += blockStart[w];
 
 			table = new int[records.Count * Stride];
+			int recordWords = 0;
 			for (int i = 0; i < records.Count; i++)
 			{
 				int at = i * Stride;
-				int destination = records[i].destination;
 				table[at] = records[i].a;
 				table[at + 1] = records[i].b;
-				table[at + 2] = destination;
+				table[at + 2] = records[i].destination;
 				table[at + 3] = unchecked((int)records[i].mask);
-				table[at + 4] = readerStart[destination];
-				table[at + 5] = readerStart[destination + 1];
-				bool isWord = destination >= slotCount;
-				table[at + 6] = isWord ? blockStart[destination - slotCount] : linkStart[destination];
-				table[at + 7] = isWord ? blockStart[destination - slotCount + 1] : linkStart[destination + 1];
+				table[at + 4] = records[i].words;
+				recordWords += records[i].words;
 			}
 
 			dirty = new bool[table.Length];
 			dirtyList = new int[records.Count];
 			batch = new int[records.Count];
 			stagedRecord = new int[records.Count];
-			stagedValue = new uint[records.Count];
+			stagedValue = new uint[recordWords];
 		}
 
 		// The operations that take the bits off the same bus, as the slots of its bits (-1 for
@@ -505,11 +543,7 @@ namespace DLS.Simulation
 			{
 				if (table[record] == Split) state[table[record + 2]] = SplitWord(state[table[record + 1]], unchecked((uint)table[record + 3]));
 			}
-			for (int record = 0; record < table.Length; record += Stride)
-			{
-				int word = table[record + 2];
-				if (word >= slotCount) CopyBlocks(state, table[record + 6], table[record + 7], state[word]);
-			}
+			for (int w = 0; w < laneSlots.Length; w++) CopyBlocks(state, blockStart[w], blockStart[w + 1], state[slotCount + w]);
 			for (int slot = 0; slot < slotCount; slot++)
 			{
 				for (int i = linkStart[slot]; i < linkStart[slot + 1]; i += 2) SetLane(state, links[i], links[i + 1], state[slot]);
@@ -580,6 +614,30 @@ namespace DLS.Simulation
 			Follow(state, linkStart[slot], linkStart[slot + 1], value);
 		}
 
+		// Sets a gate or split word and marks what reads it, as SetSlot does.
+		void SetWord(uint[] state, int word, uint value)
+		{
+			uint changed = state[word] ^ value;
+			if (changed == 0) return;
+			state[word] = value;
+			Mark(readerStart[word], readerStart[word + 1]);
+
+			int index = word - slotCount;
+			int block = blockStart[index], end = blockStart[index + 1];
+			if (block != end) CopyBlocks(state, block, end, value);
+
+			bool split = index >= gateWordCount;
+			if (split) changed |= changed >> 16;
+			changed &= visibleLanes[index];
+			if (changed == 0) return;
+			int[] slots = laneSlots[index];
+			uint laneMask = split ? PinState.SingleBitMask : 1u;
+			for (int lane = 0; changed != 0; lane++, changed >>= 1)
+			{
+				if ((changed & 1u) != 0) SetSlot(state, slots[lane], (value >> lane) & laneMask);
+			}
+		}
+
 		void Follow(uint[] state, int link, int end, uint value)
 		{
 			for (; link < end; link += 2)
@@ -637,22 +695,44 @@ namespace DLS.Simulation
 				int[] current = batch;
 
 				int staged = 0;
+				int values = 0;
 				for (int i = 0; i < batchCount; i++)
 				{
 					int record = current[i];
 					dirty[record] = false;
 					int a = table[record];
+					int b = table[record + 1];
+					int destination = table[record + 2];
+					uint mask = unchecked((uint)table[record + 3]);
+					int last = table[record + 4] - 1;
+					if (last > 0)
+					{
+						uint difference = 0;
+						for (int w = 0; w < last; w++)
+						{
+							uint lanes = ~(state[a + w] & state[b + w]);
+							stagedValue[values + w] = lanes;
+							difference |= lanes ^ state[destination + w];
+						}
+						uint lastLanes = ~(state[a + last] & state[b + last]) & mask;
+						stagedValue[values + last] = lastLanes;
+						difference |= lastLanes ^ state[destination + last];
+						if (difference == 0) continue;
+						stagedRecord[staged++] = record;
+						values += last + 1;
+						continue;
+					}
+
 					uint value = a >= 0
-						? ~(state[a] & state[table[record + 1]]) & unchecked((uint)table[record + 3])
+						? ~(state[a] & state[b]) & mask
 						: a == SingleOperation
-							? program.Evaluate(table[record + 1], state)
+							? program.Evaluate(b, state)
 							: a == Split
-								? SplitWord(state[table[record + 1]], unchecked((uint)table[record + 3]))
-								: MergeWord(a, state[table[record + 1]], table[record + 3]);
-					if (value == state[table[record + 2]]) continue;
-					stagedRecord[staged] = record;
-					stagedValue[staged] = value;
-					staged++;
+								? SplitWord(state[b], mask)
+								: MergeWord(a, state[b], unchecked((int)mask));
+					if (value == state[destination]) continue;
+					stagedRecord[staged++] = record;
+					stagedValue[values++] = value;
 				}
 
 				if (staged == 0)
@@ -661,34 +741,20 @@ namespace DLS.Simulation
 					return sweep + 1;
 				}
 
+				values = 0;
 				for (int i = 0; i < staged; i++)
 				{
 					int record = stagedRecord[i];
 					int destination = table[record + 2];
-					uint value = stagedValue[i];
-					uint before = state[destination];
-					state[destination] = value;
-					Mark(table[record + 4], table[record + 5]);
-
 					if (destination < slotCount)
 					{
-						if (table[record + 6] != table[record + 7]) Follow(state, table[record + 6], table[record + 7], value);
+						SetSlot(state, destination, stagedValue[values++]);
 						continue;
 					}
 
-					if (table[record + 6] != table[record + 7]) CopyBlocks(state, table[record + 6], table[record + 7], value);
-
-					int index = destination - slotCount;
-					bool split = index >= gateWordCount;
-					uint changed = before ^ value;
-					if (split) changed |= changed >> 16;
-					changed &= visibleLanes[index];
-					if (changed == 0) continue;
-					int[] slots = laneSlots[index];
-					uint laneMask = split ? PinState.SingleBitMask : 1u;
-					for (int lane = 0; changed != 0; lane++, changed >>= 1)
+					for (int end = destination + table[record + 4]; destination < end; destination++)
 					{
-						if ((changed & 1u) != 0) SetSlot(state, slots[lane], (value >> lane) & laneMask);
+						SetWord(state, destination, stagedValue[values++]);
 					}
 				}
 			}
