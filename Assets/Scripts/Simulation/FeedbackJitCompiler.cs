@@ -28,10 +28,11 @@ namespace DLS.Simulation
 		// compiled as a whole because preparing them takes long; their subchips still are.
 		internal const int MaxPrimitiveNodeCount = 1 << 16;
 
-		// Arithmetic as large as a multiplier switches most of its gates many times over until
-		// it settles, so such a subchip runs much faster as a program of its own, which
-		// evaluates each gate once. A chip that contains one is not compiled as a whole.
-		const int MaxCombinationalNodeCount = 1024;
+		// In long arithmetic, such as an ALU, a carry ripples through all the gates and
+		// switches most of them many times over until it settles. Such a subchip runs much
+		// faster as a program of its own, which evaluates each gate once, so a chip that
+		// contains one is not compiled as a whole.
+		const int MaxCombinationalDepth = 30;
 
 		sealed class ProgramHolder
 		{
@@ -123,7 +124,7 @@ namespace DLS.Simulation
 		{
 			if (root == null || root.ChipType != ChipType.Custom) return null;
 
-			if (HasLargeCombinationalPart(root)) return null;
+			if (HasDeepCombinationalPart(root)) return null;
 
 			Stopwatch timer = Stopwatch.StartNew();
 
@@ -227,15 +228,15 @@ namespace DLS.Simulation
 				timer.Elapsed.TotalMilliseconds);
 		}
 
-		static bool HasLargeCombinationalPart(SimChip chip)
+		static bool HasDeepCombinationalPart(SimChip chip)
 		{
 			foreach (SimChip sub in chip.SubChips)
 			{
 				if (sub.CompiledExecutor != null)
 				{
-					if (sub.CompiledExecutor.PrimitiveNodeCount > MaxCombinationalNodeCount) return true;
+					if (sub.CompiledExecutor.Depth > MaxCombinationalDepth) return true;
 				}
-				else if (HasLargeCombinationalPart(sub)) return true;
+				else if (HasDeepCombinationalPart(sub)) return true;
 			}
 
 			return false;
