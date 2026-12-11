@@ -896,7 +896,16 @@ namespace Seb.Vis.UI
 
 			if (IsRendering)
 			{
-				float fontSize_ss = theme.fontSize * scale;
+				// A text longer than its button (a translation, say) is drawn smaller to fit.
+				float fontSize = theme.fontSize;
+				if (!fitTextX && size.x > 0 && !string.IsNullOrEmpty(text))
+				{
+					float room = size.x - theme.fontSize * 0.8f - Mathf.Abs(textOffsetX) * 2;
+					float textWidth = CalculateTextSize(text, fontSize, theme.font).x;
+					if (textWidth > room && room > 0) fontSize *= Mathf.Max(0.6f, room / textWidth);
+				}
+
+				float fontSize_ss = fontSize * scale;
 
 				// --- Handle interaction ---
 				bool mouseInsideMask = Draw.IsPointInsideActiveMask(InputHelper.MousePos) && !ignoreInputs;
