@@ -103,6 +103,13 @@ namespace DLS.Graphics
 				if (!string.IsNullOrWhiteSpace(subchip.Label)) y = Line("Label: " + subchip.Label, left, y, width, RewiredUI.SecondaryText);
 				if (subchip.ChipType == ChipType.Key && !string.IsNullOrEmpty(subchip.activationKeyString)) y = Line("Key: " + subchip.activationKeyString, left, y, width, RewiredUI.SecondaryText);
 
+				if (!string.IsNullOrEmpty(subchip.RomFile))
+				{
+					project.programFiles.Read(subchip.RomFile, out string error);
+					y = Line("File: " + subchip.RomFile, left, y, width, RewiredUI.SecondaryText);
+					if (error != null) y = Line(error, left, y, width, RewiredUI.Gold);
+				}
+
 				if (subchip.ChipType == ChipType.Port)
 				{
 					int port = (int)subchip.InternalData[0];

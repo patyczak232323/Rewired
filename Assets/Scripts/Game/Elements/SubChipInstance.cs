@@ -29,6 +29,8 @@ namespace DLS.Game
 		public readonly PinInstance[] OutputPins;
 		public string activationKeyString; // input char for the 'key chip' type (stored as string to avoid allocating when drawing)
 		public string Label;
+		public string RomFile; // see SubChipDescription
+		public int RomFileStart;
 		public bool MirrorX { get; private set; }
 		public bool MirrorY { get; private set; }
 
@@ -40,6 +42,8 @@ namespace DLS.Game
 			Position = subChipDesc.Position;
 			ID = subChipDesc.ID;
 			Label = subChipDesc.Label;
+			RomFile = subChipDesc.RomFile;
+			RomFileStart = subChipDesc.RomFileStart;
 			MirrorX = subChipDesc.MirrorX;
 			MirrorY = subChipDesc.MirrorY;
 			IsBus = ChipTypeHelper.IsBusType(ChipType);

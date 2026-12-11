@@ -35,7 +35,7 @@ namespace DLS.Graphics
 		static readonly string[] SettingsWheelRenderingOptions = { "STANDARD", "GPU (BETA)" };
 
 		static readonly Func<string, bool> projectNameValidator = ProjectNameValidator;
-		static readonly UI.ScrollViewDrawContentFunc projectCardsDrawer = DrawProjectCards;
+		static readonly UI.ScrollViewDrawContentFunc projectListDrawer = DrawProjectList;
 		static readonly UI.ScrollViewDrawContentFunc keyBindingsScrollViewDrawer = DrawKeyBindingsScrollView;
 		static readonly ShortcutAction[] configurableShortcutActions = (ShortcutAction[])Enum.GetValues(typeof(ShortcutAction));
 		static int shortcutCaptureIndex = -1;
@@ -280,74 +280,99 @@ namespace DLS.Graphics
 
 			const float listTop = 5.2f;
 			Vector2 size = new(ContentWidth + 1.6f, ContentTop - listTop - 1.5f);
-			UI.DrawScrollView(ID_ProjectsScrollView, new Vector2(ContentLeft, ContentTop - listTop), size, Anchor.TopLeft, CardScrollTheme, projectCardsDrawer);
+			UI.DrawScrollView(ID_ProjectsScrollView, new Vector2(ContentLeft, ContentTop - listTop), size, Anchor.TopLeft, CardScrollTheme, projectListDrawer);
 		}
 
-		// Most recently used first, then the examples that were deleted.
-		static void DrawProjectCards(Vector2 topLeft, float width, bool isLayoutPass)
+		// A list rather than pictures: projects are told apart by name and by when they were last
+		// used. The user's own come first, most recently used at the top, then the examples.
+		static void DrawProjectList(Vector2 topLeft, float width, bool isLayoutPass)
 		{
-			const int columns = 3;
-			const float gap = 1.3f;
-			const float height = 18.2f;
+			const float headingHeight = 2.4f;
+			const float gap = 0.35f;
 			width -= 1;
-			Vector2 size = new((width - gap * (columns - 1)) / columns, height);
 
-			int index = 0;
+			Heading("YOUR PROJECTS");
+			bool any = false;
 			foreach (int i in projectOrder)
 			{
-				if (DrawProjectCard(i, NextPos(), size, isLayoutPass)) return;
+				if (IsExample(allProjectNames[i])) continue;
+				any = true;
+				if (Project(i, projectSummaries[i])) return;
 			}
 
+			if (!any)
+			{
+				DesktopTheme.Text("None yet. Start one with NEW PROJECT, or look into an example.", topLeft + new Vector2(1.2f, -1.4f), 0.56f, RewiredUI.DimText);
+				UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, 2.6f)));
+				topLeft.y -= 2.6f;
+			}
+
+			topLeft.y -= 1;
+			Heading("EXAMPLES");
 			foreach ((string name, string about) in examples)
 			{
-				if (allProjectNames.Contains(name)) continue;
-				if (DrawExampleCard(name, about, NextPos(), size, isLayoutPass)) return;
+				int i = Array.IndexOf(allProjectNames, name);
+				if (i >= 0)
+				{
+					if (Project(i, about)) return;
+					continue;
+				}
+
+				// Deleted: clicking it brings it back.
+				bool pressed = DrawRow(topLeft, width, name, about, false, true, false);
+				topLeft.y -= ProjectRowHeight + gap;
+				if (!pressed || isLayoutPass) continue;
+				OpenExample(name);
+				return;
 			}
 
-			Vector2 NextPos()
+			void Heading(string text)
 			{
-				Vector2 pos = topLeft + new Vector2(index % columns * (size.x + gap), -(index / columns) * (size.y + gap));
-				index++;
-				return pos;
+				DesktopTheme.Text(text, topLeft + new Vector2(0.2f, -headingHeight / 2), 0.5f, RewiredUI.Gold, Anchor.TextCentreLeft, true);
+				UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, headingHeight)));
+				topLeft.y -= headingHeight;
+			}
+
+			bool Project(int i, string about)
+			{
+				bool opened = DrawProjectRow(i, about, topLeft, width, isLayoutPass);
+				topLeft.y -= ProjectRowHeight + gap;
+				return opened;
 			}
 		}
 
-		static readonly (string label, PopupKind popup)[] cardActions =
+		static bool IsExample(string projectName) => Array.Exists(examples, example => example.name == projectName);
+
+		static readonly (string label, PopupKind popup)[] projectActions =
 		{
 			("RENAME", PopupKind.NamePopup_RenameProject),
 			("COPY", PopupKind.NamePopup_DuplicateProject),
 			("DELETE", PopupKind.DeleteConfirmation)
 		};
 
-		// Heights above a card's bottom edge.
-		const float CardLineY = 3.6f;
-		const float CardNameY = 5.4f;
-		const float CardPictureBottom = 6.8f;
+		const float ProjectRowHeight = 4.3f;
+		const float ProjectRowPad = 1.2f;
 
 		// Returns true once the project is being opened.
-		static bool DrawProjectCard(int i, Vector2 topLeft, Vector2 size, bool isLayoutPass)
+		static bool DrawProjectRow(int i, string about, Vector2 topLeft, float width, bool isLayoutPass)
 		{
-			ProjectDescription desc = allProjectDescriptions[i];
 			bool compatible = projectCompatibilities[i].compatible;
-			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
-			Bounds2D actions = Bounds2D.CreateFromTopLeftAndSize(bounds.BottomLeft + Vector2.up * 2.8f, new Vector2(size.x, 2.8f));
-			bool overActions = !isLayoutPass && UI.MouseInsideBounds(actions);
-
-			bool pressed = DrawCard(bounds, desc.ProjectName, compatible, overActions, ProjectThumbnail.Get(desc));
-			const float pad = 1f;
-
 			string warning = compatible ? projectWarnings[i] : projectCompatibilities[i].message;
 			bool hasWarning = !string.IsNullOrEmpty(warning);
-			string line = hasWarning ? warning : projectSummaries[i];
-			DesktopTheme.Text(DesktopTheme.Fit(line, size.x - pad * 2, 0.46f), new Vector2(bounds.Left + pad, bounds.Bottom + CardLineY), 0.46f, hasWarning ? RewiredUI.Gold : RewiredUI.DimText);
 
-			ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Quiet, 0.8f);
-			const float buttonGap = 0.4f;
-			Vector2 buttonSize = new((size.x - pad * 2 - buttonGap * 2) / 3, 1.9f);
-			for (int b = 0; b < cardActions.Length; b++)
+			const float gap = 0.4f;
+			Vector2 buttonSize = new(7.4f, 2.1f);
+			float actionsWidth = projectActions.Length * (buttonSize.x + gap) - gap;
+			Bounds2D row = Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, ProjectRowHeight));
+			Bounds2D actions = new(new Vector2(row.Right - ProjectRowPad - actionsWidth, row.Bottom), row.TopRight);
+			bool overActions = !isLayoutPass && UI.MouseInsideBounds(actions);
+			bool pressed = DrawRow(topLeft, width - actionsWidth, allProjectNames[i], hasWarning ? warning : about, hasWarning, compatible, overActions, width);
+
+			ButtonTheme theme = MobileTheme.WithFontScale(DesktopTheme.Neutral, 0.8f);
+			for (int b = 0; b < projectActions.Length; b++)
 			{
-				(string label, PopupKind popup) = cardActions[b];
-				Vector2 pos = new(bounds.Left + pad + b * (buttonSize.x + buttonGap), bounds.Bottom + 1.5f);
+				(string label, PopupKind popup) = projectActions[b];
+				Vector2 pos = new(actions.Left + b * (buttonSize.x + gap), row.Centre.y);
 				if (UI.Button(label, theme, pos, buttonSize, compatible || popup == PopupKind.DeleteConfirmation, false, false, Anchor.CentreLeft))
 				{
 					selectedProjectIndex = i;
@@ -355,39 +380,26 @@ namespace DLS.Graphics
 				}
 			}
 
-			UI.OverridePreviousBounds(bounds);
+			UI.OverridePreviousBounds(row);
 			if (!pressed) return false;
-			Main.CreateOrLoadProject(desc.ProjectName, string.Empty);
+			Main.CreateOrLoadProject(allProjectNames[i], string.Empty);
 			return true;
 		}
 
-		static bool DrawExampleCard(string name, string about, Vector2 topLeft, Vector2 size, bool isLayoutPass)
-		{
-			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, size);
-			bool pressed = DrawCard(bounds, name, true, false, null);
-			DesktopTheme.Text(DesktopTheme.Fit("Example: " + about, size.x - 2, 0.46f), new Vector2(bounds.Left + 1, bounds.Bottom + CardLineY), 0.46f, RewiredUI.DimText);
-			UI.OverridePreviousBounds(bounds);
-			if (!pressed || isLayoutPass) return false;
-			OpenExample(name);
-			return true;
-		}
-
-		// A card with the project's circuit on top and its name below. Returns whether it was clicked.
-		static bool DrawCard(Bounds2D bounds, string name, bool enabled, bool ignoreInputs, ProjectThumbnail picture)
+		// A row of the list: a name and a line about it. Returns whether it was clicked.
+		static bool DrawRow(Vector2 topLeft, float textWidth, string name, string about, bool warn, bool enabled, bool ignoreInputs, float rowWidth = 0)
 		{
 			ButtonTheme theme = DesktopTheme.Quiet;
 			theme.buttonCols = new ButtonTheme.StateCols(MobileTheme.PanelCol, MobileTheme.CardCol, MobileTheme.CardCol, MobileTheme.PanelCol);
-			bool pressed = UI.Button(string.Empty, theme, bounds.TopLeft, bounds.Size, enabled, false, false, Anchor.TopLeft, false, 0, ignoreInputs);
+			Vector2 size = new(Mathf.Max(textWidth, rowWidth), ProjectRowHeight);
+			bool pressed = UI.Button(string.Empty, theme, topLeft, size, enabled, false, false, Anchor.TopLeft, false, 0, ignoreInputs);
+			Bounds2D row = UI.PrevBounds;
 
-			const float inset = 0.4f;
-			Bounds2D area = new(bounds.BottomLeft + new Vector2(inset, CardPictureBottom), bounds.TopRight - Vector2.one * inset);
-			UI.DrawRoundedPanel(area.Centre, area.Size, DrawSettings.ActiveTheme.BackgroundCol);
-			if (picture != null) picture.Draw(Bounds2D.Grow(area, -2f), new Color(0.36f, 0.45f, 0.72f));
-			else RewiredLogo.Draw(area.Centre, 5);
-
-			Color nameCol = enabled ? Color.white : RewiredUI.DimText;
-			DesktopTheme.Text(DesktopTheme.Fit(name, bounds.Width - 2, 0.72f, true), new Vector2(bounds.Left + 1, bounds.Bottom + CardNameY), 0.72f, nameCol, Anchor.TextCentreLeft, true);
-			UI.OverridePreviousBounds(bounds);
+			float left = row.Left + ProjectRowPad;
+			textWidth -= ProjectRowPad * 2 + 1;
+			DesktopTheme.Text(DesktopTheme.Fit(name, textWidth, 0.78f, true), new Vector2(left, row.Centre.y + 0.75f), 0.78f, enabled ? Color.white : RewiredUI.DimText, Anchor.TextCentreLeft, true);
+			DesktopTheme.Text(DesktopTheme.Fit(about, textWidth, 0.5f), new Vector2(left, row.Centre.y - 0.95f), 0.5f, warn ? RewiredUI.Gold : RewiredUI.DimText);
+			UI.OverridePreviousBounds(row);
 			return pressed;
 		}
 

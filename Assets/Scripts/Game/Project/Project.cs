@@ -51,6 +51,8 @@ namespace DLS.Game
 
 		// The chip currently being edited. (This is not necessarily the currently viewed chip)
 		DevChipInstance editModeChip;
+		public DevChipInstance EditedChip => editModeChip;
+		public readonly ProgramFiles programFiles;
 		public AudioState audioState;
 
 		// ---- Simulation settings and state ----
@@ -148,6 +150,7 @@ namespace DLS.Game
 			ActiveProject = this;
 			this.description = description;
 			this.chipLibrary = chipLibrary;
+			programFiles = new ProgramFiles(this);
 			SearchPopup.ClearRecentChips();
 		}
 
@@ -185,6 +188,7 @@ namespace DLS.Game
 				RewiredEngine.UpdateKeyboardInputFromMainThread();
 			}
 
+			programFiles.Update();
 			inputPins = editModeChip.GetInputPins();
 			mainThreadFrameCount++;
 
@@ -415,6 +419,8 @@ namespace DLS.Game
 					hash.Add(subchip.Position);
 					hash.Add(subchip.Description.Name);
 					hash.Add(subchip.Label);
+					hash.Add(subchip.RomFile);
+					hash.Add(subchip.RomFileStart);
 					hash.Add(subchip.MirrorX);
 					hash.Add(subchip.MirrorY);
 					if (subchip.InternalData != null)
@@ -533,6 +539,20 @@ namespace DLS.Game
 			SimChip simChip = rootSimChip.GetSubChipFromID(chip.ID);
 			simChip.InternalState[0] = widthNew;
 			chip.InternalData[0] = widthNew;
+		}
+
+		// Builds the simulation again from the chips as they are now, and starts it from power-on.
+		public void RestartSimulation()
+		{
+			CombinationalChipCacheManager.NotifyProjectDescriptionsChanged();
+			editModeChip.RebuildSimulation();
+
+			// The chips being looked inside show the state of the new simulation.
+			DevChipInstance[] views = chipViewStack.Reverse().ToArray();
+			for (int i = 1; i < views.Length; i++)
+			{
+				views[i].SetSimChip(views[i - 1].SimChip.GetSubChipFromID(views[i].SimChip.ID));
+			}
 		}
 
 		public void NotifyPortNumberChanged(SubChipInstance chip, uint number)

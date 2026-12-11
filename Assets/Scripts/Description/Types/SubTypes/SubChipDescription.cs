@@ -1,3 +1,4 @@
+using Newtonsoft.Json;
 using UnityEngine;
 
 namespace DLS.Description
@@ -19,6 +20,14 @@ namespace DLS.Description
 		// Otherwise is null
 		public uint[] InternalData;
 
+		// ROM: the file in the project's Programs folder its contents come from (null: none), and
+		// the word of the file they start at.
+		[JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+		public string RomFile;
+
+		[JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+		public int RomFileStart;
+
 		public SubChipDescription(string name, int id, string label, Vector2 position, OutputPinColourInfo[] outputPinColInfo, uint[] internalData = null, bool mirrorX = false, bool mirrorY = false)
 		{
 			Name = name;
@@ -29,6 +38,8 @@ namespace DLS.Description
 			InternalData = internalData;
 			MirrorX = mirrorX;
 			MirrorY = mirrorY;
+			RomFile = null;
+			RomFileStart = 0;
 		}
 	}
 

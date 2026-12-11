@@ -85,7 +85,11 @@ namespace DLS.SaveSystem
 				(uint[])subChip.InternalData?.Clone(),
 				subChip.MirrorX,
 				subChip.MirrorY
-			);
+			)
+			{
+				RomFile = subChip.RomFile,
+				RomFileStart = subChip.RomFileStart
+			};
 		}
 
 		public static SubChipDescription CreateBuiltinSubChipDescriptionForPlacement(ChipType type, string name, int id, Vector2 position)
