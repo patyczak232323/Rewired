@@ -63,13 +63,13 @@ namespace DLS.Graphics
 			const float whiteHigh = 0.9f;
 			Color[] stateLow =
 			{
-				new(0.557f, 0.196f, 0.22f),
-				new(0.51f, 0.267f, 0.102f),
-				new(0.439f, 0.345f, 0.118f),
-				new(0.133f, 0.392f, 0.227f),
-				new(0.204f, 0.306f, 0.643f),
-				new(0.384f, 0.275f, 0.588f),
-				new(0.494f, 0.22f, 0.494f),
+				new(0.482f, 0.235f, 0.251f),
+				new(0.455f, 0.286f, 0.176f),
+				new(0.416f, 0.349f, 0.196f),
+				new(0.204f, 0.376f, 0.267f),
+				new(0.243f, 0.314f, 0.541f),
+				new(0.369f, 0.294f, 0.51f),
+				new(0.443f, 0.255f, 0.443f),
 				new(whiteLow, whiteLow, whiteLow)
 			};
 

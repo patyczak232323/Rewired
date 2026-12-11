@@ -53,7 +53,8 @@ namespace DLS.Description
 		{
 			List<uint> words = new();
 			int address = 0;
-			string[] lines = text.TrimStart('﻿').Split('\n');
+			if (text.StartsWith("\uFEFF", StringComparison.Ordinal)) text = text.Substring(1); // a byte order mark
+			string[] lines = text.Split('\n');
 
 			for (int i = 0; i < lines.Length; i++)
 			{
