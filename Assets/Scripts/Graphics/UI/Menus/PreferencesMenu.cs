@@ -242,7 +242,9 @@ namespace DLS.Graphics
 
 		static void DrawOtherTab(Draw.ID panelID, Vector2 topLeft)
 		{
-			const float height = 45;
+			// As tall as the screen allows: these tabs hold more than the project's own.
+			topLeft.y = UI.Height - 2.5f;
+			float height = UI.Height - 5;
 			Vector2 closeSize = new(12, DrawSettings.ButtonHeight);
 			Bounds2D area = Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(menuWidth, height));
 			MenuHelper.DrawReservedMenuPanel(panelID, area);
