@@ -70,6 +70,7 @@ On the processor or, experimentally, a graphics card. = Na procesorze albo, na p
 Speed test = Test szybkości
 SPEED TEST = Test szybkości
 Compares the processor and the card on the examples. = Porównuje procesor i kartę na przykładach.
+The results are in Settings on the start screen. = Wyniki są w Ustawieniach na ekranie startowym.
 CPU VS GPU = Procesor i karta
 MEASURING... = Mierzę...
 Check for new versions = Sprawdzaj nowe wersje
