@@ -10,7 +10,7 @@ using UnityEngine;
 namespace DLS.Graphics
 {
 	// Touch interface: large buttons for the KEY chips on the board, so a game such as the bundled
-	// Snake can be played without a keyboard. W, A, S and D form a cross in the bottom right
+	// Snake (on the Computer example) can be played without a keyboard. W, A, S and D form a cross in the bottom right
 	// corner of the board; other keys stand in a row in the bottom left. A button presses its
 	// key while a finger holds it. The KEYS button among the view tools hides and shows the pad.
 	public static class MobileKeyPad

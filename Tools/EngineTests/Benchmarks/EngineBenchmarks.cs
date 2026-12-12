@@ -26,7 +26,6 @@ namespace DLS.Benchmarks
 		static string HarnessDirectory => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
 		static string BaselinePath => Path.Combine(HarnessDirectory, "benchmark-baseline.json");
 		static string ResultsPath => Path.Combine(HarnessDirectory, "benchmark-results.json");
-		static string ExamplesRoot => TestPaths.Examples;
 
 		// Allowed growth of a work counter over its baseline before the benchmark fails.
 		const double WorkTolerance = 1.25;
@@ -120,10 +119,9 @@ namespace DLS.Benchmarks
 		// The example projects as Rewired ships them, on the three ways a platform can run them:
 		// LUT only (no run-time code: IL2CPP builds before the interpreter existed), the gate
 		// program interpreter (IL2CPP builds now: Android, WebGL) and generated code (desktop).
-		[TestCase("Snake", 12000)]
-		[TestCase("CPU8", 600)]
-		[TestCase("Core8", 12000)]
-		[TestCase("PIX8", 6000)]
+		[TestCase("Basics", 12000)]
+		[TestCase("Clock", 12000)]
+		[TestCase("Computer", 6000)]
 		public void BundledProject(string project, int steps)
 		{
 			string folder = Path.Combine(UnityEngine.Application.dataPath, "Resources", "BundledProjects", project);

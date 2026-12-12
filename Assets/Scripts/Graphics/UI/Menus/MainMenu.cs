@@ -245,10 +245,9 @@ namespace DLS.Graphics
 		// The examples that come with Rewired, with a line on what each one is.
 		static readonly (string name, string about)[] examples =
 		{
-			("Snake", "a game on a pixel screen, played with W A S D"),
-			("CPU8", "an 8-bit CPU with its own ROM and RAM"),
-			("Core8", "an 8-bit processor core built from NAND gates"),
-			("PIX8", "an 8-bit computer with a screen and a 3D cube")
+			("Basics", "from NAND gates to adders, flip-flops and counters"),
+			("Clock", "a digital clock with six digits, ticking every second"),
+			("Computer", "an 8-bit computer built from NAND gates, playing Snake (W A S D)")
 		};
 
 		// ---- Projects ----
