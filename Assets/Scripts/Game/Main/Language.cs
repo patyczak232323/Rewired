@@ -144,6 +144,7 @@ namespace DLS.Game
 			Pattern(@"^input of this chip, (.+)$", m => "wejście tego układu, " + Translate(m.Groups[1].Value)),
 			Pattern(@"^output of this chip, (.+)$", m => "wyjście tego układu, " + Translate(m.Groups[1].Value)),
 			Pattern(@"^Delete (.+)\?$", m => $"Usunąć {m.Groups[1].Value}?"),
+			Pattern(@"^v(\S+)  •  (\d+) ([A-Z][a-z]{2}) (\d{4})$", m => $"v{m.Groups[1].Value}  •  {m.Groups[2].Value} {Rest(" " + m.Groups[3].Value).Trim()} {m.Groups[4].Value}"),
 			Pattern(@"^(.*)  •  not saved$", m => m.Groups[1].Value + "  •  niezapisane"),
 			Pattern(@"^STOPPED: (.+)$", m => "Zatrzymano: " + m.Groups[1].Value),
 			Pattern(@"^TAP THE BOARD TO PLACE (.+)$", m => "Stuknij planszę, żeby postawić: " + PlacingWhat(m.Groups[1].Value)),
@@ -216,11 +217,11 @@ namespace DLS.Game
 			if (text.Length > 1 && text[^1] == ':' && polish.ContainsKey(text[..^1])) return Translate(text[..^1]) + ":";
 
 			// A message put together from known sentences.
-			string[] sentences = sentenceEnd.Split(text);
-			if (sentences.Length > 1)
+			List<string> sentences = Sentences(text);
+			if (sentences.Count > 1)
 			{
 				bool any = false;
-				for (int i = 0; i < sentences.Length; i++)
+				for (int i = 0; i < sentences.Count; i++)
 				{
 					string translated = Translate(sentences[i]);
 					any |= !ReferenceEquals(translated, sentences[i]) && translated != sentences[i];
@@ -233,7 +234,25 @@ namespace DLS.Game
 			return text;
 		}
 
-		static readonly Regex sentenceEnd = new(@"(?<=[.?!])\s+(?=\S)", RegexOptions.CultureInvariant);
+		// Splits after . ? or ! followed by spaces.
+		static List<string> Sentences(string text)
+		{
+			List<string> sentences = new();
+			int start = 0;
+			for (int i = 0; i < text.Length - 1; i++)
+			{
+				if (text[i] is not ('.' or '?' or '!') || text[i + 1] != ' ') continue;
+				int next = i + 1;
+				while (next < text.Length && text[next] == ' ') next++;
+				if (next == text.Length) break;
+				sentences.Add(text.Substring(start, i + 1 - start));
+				start = next;
+				i = next - 1;
+			}
+
+			sentences.Add(text.Substring(start));
+			return sentences;
+		}
 
 		static string PlacingWhat(string what) => what switch
 		{

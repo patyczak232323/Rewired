@@ -303,7 +303,7 @@ namespace DLS.Graphics
 
 			if (!any)
 			{
-				DesktopTheme.Text("None yet. Start one with NEW PROJECT, or look into an example.", topLeft + new Vector2(1.2f, -1.4f), 0.56f, RewiredUI.DimText);
+				DesktopTheme.Text("None yet. Start one with New project, or look into an example.", topLeft + new Vector2(1.2f, -1.4f), 0.56f, RewiredUI.DimText);
 				UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, 2.6f)));
 				topLeft.y -= 2.6f;
 			}
