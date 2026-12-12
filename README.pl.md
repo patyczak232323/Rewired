@@ -30,6 +30,7 @@ W Rewired zaczynasz od jednej bramki NAND, łączysz bramki we własne układy, 
 
 - 🔩 **Prawdziwy sprzęt aż do samego dołu.** Każdy układ, od sumatora po cały procesor, składa się z bramek NAND i układów z nich zbudowanych. Przyspieszenia nigdy nie podmieniają układu na skrót, który działa inaczej; testy porównują je z silnikiem bramkowym.
 - ⚡ **Szybki przy dużych układach.** Deterministyczny silnik zdarzeniowy, z układami kompilowanymi w locie (JIT) i zapamiętanymi w tablicach, uruchamia 8-bitowe procesory z prędkością tysięcy taktów zegara na sekundę. [Jak to działa (po angielsku)](Docs/how-it-works.md).
+- 🎮 **Albo na karcie graficznej (eksperymentalnie).** Przez Vulkan, na kartach NVIDIA, AMD i Intel, bez instalowania czegokolwiek: Ustawienia > Symulacja. Dalej liczy każdą bramkę; tryb AUTO sam mierzy, co jest szybsze dla Twojego układu.
 - 🎯 **Zawsze ten sam wynik.** Wszystkie bramki w kroku przełączają się jednocześnie, więc wynik nie zależy od kolejności liczenia bramek.
 - 📝 **Układy opisane tekstem.** RHDL, mały język opisu sprzętu, zamienia kilka linijek w zwykły układ, który można otworzyć i edytować.
 - 🕹️ **Ekran, klawisze i dźwięk.** Kolorowy ekran 64×64, klawiatura i brzęczyk: wystarczy, żeby pisać gry na własnoręcznie zbudowany sprzęt.

@@ -32,6 +32,7 @@ Rewired lets you start with a single NAND gate, wire gates into your own chips, 
 
 - 🔩 **Real hardware, all the way down.** Every chip, from an adder to a whole processor, is made of NAND gates and the chips you built from them. Speed-ups never swap a chip for a shortcut that behaves differently; they are checked against the gate-level engine in the tests.
 - ⚡ **Fast on big circuits.** An event-driven, deterministic simulator with JIT-compiled and lookup-table-cached chips runs 8-bit CPUs at thousands of clock ticks per second. [How it works](Docs/how-it-works.md).
+- 🎮 **Or on the graphics card (experimental).** Through Vulkan, on NVIDIA, AMD or Intel, nothing to install: Settings > Simulation. It still simulates every gate; AUTO measures which is faster for your circuit.
 - 🎯 **Same result every time.** All gates in a step switch together, so a circuit never depends on the order gates happen to be visited in. Latches, counters and CPUs behave predictably.
 - 📝 **Describe chips in text.** RHDL, a small hardware description language, turns a few lines into an ordinary circuit you can open and edit.
 - 🕹️ **Screen, keys and sound.** A 64×64 colour screen, keyboard inputs and a buzzer: enough to write games for hardware you built.

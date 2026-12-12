@@ -315,6 +315,50 @@ namespace DLS.Simulation
 			EndProfilingStep();
 		}
 
+		// Prepares for GpuSimulator to simulate the circuit from here on: every gate's pins hold
+		// its state, and no executor holds state of its own. False while the circuit is still
+		// powering on. After it, InvalidateTopology makes this simulator go on from the pins.
+		internal static bool TryHandOver(SimChip root)
+		{
+			if (!ReferenceEquals(topologyRoot, root) || needsInitialPropagation || needsPowerOnSettle || feedbackActivationPending) return false;
+
+			MaterializeOutermostFeedbackState(root);
+			RefreshAcceleratedInternals();
+			SetFeedbackRuntimeActiveRecursive(root, false);
+			acceleratedCombinationalChips.Clear();
+			topologyDirty = true;
+			return true;
+		}
+
+		// What RunSimulationStep does around a step, for a step that GpuSimulator runs.
+		internal static void BeginExternalStep(SimAudio newAudioState)
+		{
+			audioState = newAudioState;
+			audioState?.InitFrame();
+			SimulationProfiler.BeginStep();
+			SimulationBenchmark.BeginStep();
+		}
+
+		internal static void EndExternalStep(int deltaCycles, int gateEvaluations, bool converged)
+		{
+			LastDeltaCycles = deltaCycles;
+			LastGateEvaluations = gateEvaluations;
+			LastSignalPropagations = 0;
+			LastTargetResolutions = 0;
+			LastCacheHits = 0;
+			LastCacheMisses = 0;
+			LastJitHits = 0;
+			LastFeedbackJitHits = 0;
+			LastFeedbackJitSweeps = 0;
+			LastFeedbackJitFallbacks = 0;
+			LastSettleConverged = converged;
+			LastNonConvergenceDetails = converged ? string.Empty : "the circuit did not settle (simulated on the GPU)";
+
+			SimulationWaveformRecorder.Capture(Simulator.simulationFrame);
+			UpdateAudioState();
+			EndProfilingStep();
+		}
+
 		public static void UpdateInPausedState()
 		{
 			if (audioState == null) return;
