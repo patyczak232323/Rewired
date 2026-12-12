@@ -2,6 +2,7 @@ name: Website
 
 # Publishes site/ to GitHub Pages, with the browser build from the latest release under
 # play/. Nothing is built with Unity here: the WebGL zip attached to the release is used.
+# Runs on the owner's self-hosted machine; only pushes to main and releases start it.
 on:
   push:
     branches:
@@ -31,7 +32,7 @@ jobs:
   build:
     name: Assemble the site
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, trusted]
 
     steps:
       - name: Checkout repository
@@ -93,7 +94,7 @@ jobs:
   deploy:
     name: Publish to GitHub Pages
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, trusted]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
