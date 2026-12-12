@@ -1320,6 +1320,9 @@ namespace Seb.Vis.UI
 		}
 
 		// TODO: Handle rich text tags
+		// The text is translated first, so that it is broken into lines in the language shown.
+		public static string LineBreakByCharCount(string text, int maxCharsPerLine) => LineBreakByCharCount(Translate(text ?? string.Empty).AsSpan(), maxCharsPerLine);
+
 		public static string LineBreakByCharCount(ReadOnlySpan<char> text, int maxCharsPerLine)
 		{
 			maxCharsPerLine = Mathf.Max(1, maxCharsPerLine);
@@ -1329,7 +1332,7 @@ namespace Seb.Vis.UI
 			while (text.Length > 0)
 			{
 				string line = GetNextLine(ref text, maxCharsPerLine).ToString();
-				sb.AppendLine(line);
+				sb.Append(line).Append('\n'); // not AppendLine: "\r\n" on Windows would show up and stop the lines being translated
 
 				if (text.Length == textLenPrev)
 				{
