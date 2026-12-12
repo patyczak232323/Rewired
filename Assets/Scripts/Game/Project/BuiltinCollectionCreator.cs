@@ -23,6 +23,7 @@ namespace DLS.Game
 					ChipType.Clock,
 					ChipType.Pulse,
 					ChipType.Key,
+					ChipType.Port,
 					ChipType.TriStateBuffer
 				),
 				CreateChipCollection("IN/OUT",

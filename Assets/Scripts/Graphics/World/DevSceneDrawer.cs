@@ -440,9 +440,9 @@ namespace DLS.Graphics
 
 			Color nameTextCol = useBlackText ? Color.black : Color.white;
 
-			// Use low grey text col for chips with close to zero saturation (I think it maybe looks better, but not quite sure...)
+			// Softer text on grey chips, still easy to read.
 			float sat = ColHelper.Saturation(chipCol);
-			Color textColLowSat = useBlackText ? ColHelper.Darken(chipCol, 0.5f) : ColHelper.Brighten(chipCol, 0.25f);
+			Color textColLowSat = useBlackText ? ColHelper.Darken(chipCol, 0.5f) : ColHelper.Brighten(chipCol, 0.62f);
 			nameTextCol = Color.Lerp(textColLowSat, nameTextCol, Mathf.InverseLerp(0, 0.1f, sat));
 
 
@@ -807,7 +807,7 @@ namespace DLS.Graphics
 		public static void Draw1BitDevPin(DevPinInstance devPin)
 		{
 			// Line between state display and pin
-			Draw.Line(devPin.StateDisplayPosition, devPin.PinPosition, 0.03f, Color.black);
+			Draw.Line(devPin.StateDisplayPosition, devPin.PinPosition, 0.03f, ActiveTheme.PinCol);
 
 			// ---- State indicator circle ----
 			// Toggle state on mouse down
@@ -836,7 +836,7 @@ namespace DLS.Graphics
 		public static void DrawMultiBitDevPin(DevPinInstance devPin)
 		{
 			// Line between state display and pin
-			Draw.Line(devPin.StateDisplayPosition, devPin.PinPosition, 0.03f, Color.black);
+			Draw.Line(devPin.StateDisplayPosition, devPin.PinPosition, 0.03f, ActiveTheme.PinCol);
 
 			// ---- State indicator grid ----
 			Vector2Int stateGridDim = devPin.StateGridDimensions;

@@ -14,8 +14,8 @@ namespace DLS.Graphics
 	public static class DesktopPartsPanel
 	{
 		const float HeaderHeight = 2.8f;
-		const float SectionHeight = 2.1f;
-		const float RowHeight = 2.6f;
+		static float SectionHeight => 2.1f * DesktopTheme.RowZoom;
+		static float RowHeight => 2.6f * DesktopTheme.RowZoom;
 		const float RowGap = 0.15f;
 		const float Pad = 0.35f;
 		const float DragThreshold = 0.8f;
@@ -454,8 +454,8 @@ namespace DLS.Graphics
 			bool canAdd = project.ViewedChip.CanAddSubchip(name);
 			bool pressed = name == pressedChip && InputHelper.IsMouseHeld(MouseButton.Left);
 
-			Color bg = armed ? RewiredUI.Accent : pressed ? ColHelper.MakeCol255(58, 61, 70) : hovered && canAdd ? ColHelper.MakeCol255(44, 46, 53) : MobileTheme.CardCol;
-			UI.DrawPanel(topLeft, new Vector2(width, RowHeight), bg, Anchor.TopLeft);
+			Color bg = armed ? RewiredUI.Accent : pressed ? ColHelper.MakeCol255(64, 71, 90) : hovered && canAdd ? ColHelper.MakeCol255(50, 56, 71) : MobileTheme.CardCol;
+			UI.DrawRoundedPanel(topLeft, new Vector2(width, RowHeight), bg, Anchor.TopLeft);
 			Bounds2D card = UI.PrevBounds;
 
 			if (project.chipLibrary.TryGetChipDescription(name, out ChipDescription description))
@@ -465,8 +465,8 @@ namespace DLS.Graphics
 
 			Color nameCol = canAdd ? Color.white : RewiredUI.DimText;
 			string about = canAdd ? MobilePalette.Describe(project, name) : ChipDescription.NameMatch(name, project.ActiveDevChipName) ? "open now" : "uses the open chip";
-			DesktopTheme.Text(DesktopTheme.Fit(name, width - 1.4f, 0.52f, true), new Vector2(card.Left + 0.85f, card.Centre.y + 0.45f), 0.52f, nameCol, Anchor.TextCentreLeft, true);
-			DesktopTheme.Text(DesktopTheme.Fit(about, width - 1.4f, 0.4f), new Vector2(card.Left + 0.85f, card.Centre.y - 0.6f), 0.4f, armed ? Color.white : RewiredUI.DimText);
+			DesktopTheme.Text(DesktopTheme.Fit(name, width - 1.4f, 0.52f, true), new Vector2(card.Left + 0.85f, card.Centre.y + 0.45f * DesktopTheme.RowZoom), 0.52f, nameCol, Anchor.TextCentreLeft, true);
+			DesktopTheme.Text(DesktopTheme.Fit(about, width - 1.4f, 0.4f), new Vector2(card.Left + 0.85f, card.Centre.y - 0.6f * DesktopTheme.RowZoom), 0.4f, armed ? Color.white : RewiredUI.DimText);
 		}
 	}
 }

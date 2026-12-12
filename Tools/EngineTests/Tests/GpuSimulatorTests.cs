@@ -125,19 +125,12 @@ namespace DLS.Tests
 			ChipDescription[] chips = Directory.GetFiles(Path.Combine(folder, "Chips"), "*.json").OrderBy(f => f)
 				.Select(f => Serializer.DeserializeChipDescription(File.ReadAllText(f))).ToArray();
 
-			// CPU8's program ends in a jump to itself after some 40 steps; make it start over.
-			foreach (SubChipDescription rom in chips.SelectMany(c => c.SubChips))
-			{
-				if (rom.InternalData?.Length > 11 && rom.InternalData[11] == 0xD80B) rom.InternalData[11] = 0xD800;
-			}
-
 			return (chips.Single(c => c.Name == startChip), TestLibrary.Create(chips));
 		}
 
-		[TestCase("Snake")]
-		[TestCase("CPU8")]
-		[TestCase("Core8")]
-		[TestCase("PIX8")]
+		[TestCase("Basics")]
+		[TestCase("Clock")]
+		[TestCase("Computer")]
 		public void ExampleProjectRunsTheSame(string project)
 		{
 			(ChipDescription root, ChipLibrary library) = LoadExample(project);
@@ -229,9 +222,9 @@ namespace DLS.Tests
 
 		// The order in which the card's threads get to their work must not matter: the same start
 		// gives the same pins after every step, however the work is shared out.
-		[TestCase("Snake")]
-		[TestCase("CPU8")]
-		[TestCase("PIX8")]
+		[TestCase("Basics")]
+		[TestCase("Clock")]
+		[TestCase("Computer")]
 		public void EveryRunIsTheSame(string project)
 		{
 			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
@@ -351,8 +344,8 @@ namespace DLS.Tests
 			Assert.AreEqual(1, t.Get("Q"));
 		}
 
-		[TestCase("Snake", 1)]
-		[TestCase("PIX8", 3)]
+		[TestCase("Clock", 1)]
+		[TestCase("Computer", 3)]
 		public void StepsRunTogetherAreTheSameAsOneByOne(string project, int clockSteps)
 		{
 			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
@@ -382,7 +375,7 @@ namespace DLS.Tests
 		[Test]
 		public void SwitchingEnginesWhileRunningChangesNothing()
 		{
-			(ChipDescription chip, ChipLibrary library) = LoadExample("Core8");
+			(ChipDescription chip, ChipLibrary library) = LoadExample("Computer");
 			(SimChip root, SimPin[] pins) = Build(chip, library);
 			DevPinInstance[] inputs = chip.InputPins.Select(p => new DevPinInstance(p, true)).ToArray();
 			RewiredEngine.StepsPerClockTransition = 1;
@@ -486,8 +479,8 @@ namespace DLS.Tests
 		}
 
 		// Whatever it decides, the circuit has to go on as if nothing happened.
-		[TestCase("Snake")]
-		[TestCase("PIX8")]
+		[TestCase("Clock")]
+		[TestCase("Computer")]
 		public void AutomaticChoiceChangesNothing(string project)
 		{
 			(ChipDescription chip, ChipLibrary library) = LoadExample(project);
@@ -531,7 +524,7 @@ namespace DLS.Tests
 		[Test]
 		public void MissingDeviceFallsBackToTheProcessor()
 		{
-			(ChipDescription chip, ChipLibrary library) = LoadExample("Core8");
+			(ChipDescription chip, ChipLibrary library) = LoadExample("Computer");
 			TestCircuit c = new(chip, library);
 			GpuSimulator.SelectedDevice = "no such card";
 			c.Step(5);
@@ -540,10 +533,9 @@ namespace DLS.Tests
 		}
 
 		// Not part of a normal run: dotnet test --filter Name~GpuSpeed
-		[TestCase("Snake")]
-		[TestCase("CPU8")]
-		[TestCase("Core8")]
-		[TestCase("PIX8")]
+		[TestCase("Basics")]
+		[TestCase("Clock")]
+		[TestCase("Computer")]
 		[Explicit]
 		public void GpuSpeed(string project)
 		{

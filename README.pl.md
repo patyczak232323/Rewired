@@ -32,10 +32,11 @@ W Rewired zaczynasz od jednej bramki NAND, łączysz bramki we własne układy, 
 - ⚡ **Szybki przy dużych układach.** Deterministyczny silnik zdarzeniowy, z układami kompilowanymi w locie (JIT) i zapamiętanymi w tablicach, uruchamia 8-bitowe procesory z prędkością tysięcy taktów zegara na sekundę. [Jak to działa (po angielsku)](Docs/how-it-works.md).
 - 🎮 **Albo na karcie graficznej (eksperymentalnie).** Przez Vulkan, na kartach NVIDIA, AMD i Intel, bez instalowania czegokolwiek: Ustawienia > Symulacja. Dalej liczy każdą bramkę; tryb AUTO sam mierzy, co jest szybsze dla Twojego układu.
 - 🎯 **Zawsze ten sam wynik.** Wszystkie bramki w kroku przełączają się jednocześnie, więc wynik nie zależy od kolejności liczenia bramek.
-- 📝 **Układy opisane tekstem.** RHDL, mały język opisu sprzętu, zamienia kilka linijek w zwykły układ, który można otworzyć i edytować.
+- 🔌 **Rozmowa z prawdziwymi programami.** Układ PORT wymienia bajty z programami na Twoim komputerze przez TCP, a ROM potrafi wczytać program z pliku i odświeżyć go, gdy plik się zmieni.
 - 🕹️ **Ekran, klawisze i dźwięk.** Kolorowy ekran 64×64, klawiatura i brzęczyk: wystarczy, żeby pisać gry na własnoręcznie zbudowany sprzęt.
 - 🐞 **Narzędzia do szukania błędów.** Tablice prawdy, pułapki na pinach, przebiegi czasowe, powtórki i diagnostyka układów, które się nie stabilizują.
 - 📤 **Eksport** do Veriloga, SVG i PNG.
+- 🇵🇱 **Po polsku i po angielsku.**
 - 📱 **Działa wszędzie.** Windows, Linux, Android (z obsługą dotykiem i klawiszami na ekranie) i każda nowoczesna przeglądarka.
 
 ## Pobieranie
@@ -51,27 +52,21 @@ Na Linuksie najpierw nadaj prawo uruchamiania: `chmod +x DLSRewired && ./DLSRewi
 
 Aplikacja sama sprawdza nowe wersje i potrafi się zaktualizować na Windowsie, Linuksie i Androidzie. Można to wyłączyć w ustawieniach.
 
-## Komputery do rozebrania
+## Przykłady do rozebrania
 
-Przy pierwszym uruchomieniu Rewired instaluje cztery przykładowe projekty. Każdy z nich to bramki NAND aż do samego dołu.
+Przy pierwszym uruchomieniu Rewired instaluje trzy przykładowe projekty. Są zbudowane tak, jak zbudowałbyś je ręcznie: najpierw małe układy, potem większe z nich złożone, a części ułożone w kolejności, w jakiej płyną sygnały. Każdy z nich to bramki NAND aż do samego dołu.
 
 | Projekt | Co to jest |
 | --- | --- |
-| **Snake** | Procesor PIX6 rysujący na ekranie 64×64. Uruchom i steruj klawiszami W A S D. |
-| **PIX8** | 8-bitowy komputer budowany część po części: ALU ze sprzętowym mnożeniem, 8 rejestrów, RAM, stos, podprogramy, ekran, klawisze i dźwięk. Obraca sześcian 3D, którym kręcisz klawiszami W A S D. |
-| **CPU8** | 8-bitowy procesor jednotaktowy z własną pamięcią ROM i RAM. |
-| **Core8** | 8-bitowy rdzeń procesora. |
+| **Basics** | NOT, AND, OR, XOR i multiplekser z bramek NAND, półsumator i sumator, sumator 4-bitowy, zatrzaski, przerzutnik D, liczniki i dekoder 7-segmentowy, z przełącznikami i wyświetlaczem do wypróbowania. |
+| **Clock** | Zegar cyfrowy GG:MM:SS na sześciu cyfrach, tyka co sekundę. H i M go ustawiają, R zeruje. |
+| **Computer** | 8-bitowy komputer: ALU, rejestry, flagi, układ sterujący z bramek, 64 bajty RAM z przerzutników, ROM z programem, kolorowy ekran 16×16 i wyświetlacz wyniku. Gra w Snake; sterujesz klawiszami W A S D. Program to plik tekstowy w folderze `Programs` projektu. |
 
-## Co dalej
+## Programy i porty
 
-Nad tym trwa teraz praca, jeszcze nie ma tego w wydaniu:
+**ROM z pliku.** Kliknij ROM prawym przyciskiem, wybierz Edytuj, naciśnij Otwórz folder i wrzuć tam plik. Potem wybierz go w polu Plik z programem. Gdy plik się zmieni, ROM wczyta go od nowa, a symulacja zacznie się od początku, więc możesz trzymać własny asembler otwarty obok Rewired. Pliki `.hex`/`.txt` (słowa 16-bitowe szesnastkowo, jak w Logisimie i `$readmemh` Veriloga) i `.bin`.
 
-- **Nowy wygląd** edytora i ekranu projektów oraz **polska wersja językowa** (zrzut na górze).
-- **Układ PORT**: połączenie układu z prawdziwymi programami na komputerze przez TCP.
-- **Program z pliku**: ROM wczytywany z dysku i odświeżany po zmianie pliku.
-- **Szybsze duże układy**: grupy podobnych bramek NAND liczone obok siebie, nadal na poziomie bramek.
-- **Eksperymentalny silnik na GPU** do włączenia w ustawieniach.
-- **Nowe przykłady zbudowane ręcznie**: Basics, Clock i Computer, na którym działa Snake.
+**Układ PORT** wymienia bajty z każdym programem, który połączy się przez TCP z `127.0.0.1`. Numer portu ustawisz w Edytuj (na start 5050). Połączyć się mogą tylko programy z tego samego komputera. Opis pinów i przykład w Pythonie: [README po angielsku](README.md#programs-and-ports).
 
 <p align="center"><img src="Docs/images/next/port-pl.png" alt="Układ PORT czekający na połączenie przez TCP" width="700"></p>
 

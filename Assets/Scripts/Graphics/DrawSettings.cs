@@ -59,29 +59,29 @@ namespace DLS.Graphics
 
 		static ThemeDLS CreateTheme()
 		{
-			const float whiteLow = 0.35f;
+			const float whiteLow = 0.42f;
 			const float whiteHigh = 0.9f;
 			Color[] stateLow =
 			{
-				new(0.2f, 0.1f, 0.1f),
-				new(0.28f, 0.15f, 0.01f),
-				new(0.26f, 0.2f, 0.07f),
-				new(0.1f, 0.2f, 0.1f),
-				new(0.1f, 0.14f, 0.35f),
-				new(0.19f, 0.12f, 0.28f),
-				new(0.25f, 0.1f, 0.25f),
+				new(0.482f, 0.235f, 0.251f),
+				new(0.455f, 0.286f, 0.176f),
+				new(0.416f, 0.349f, 0.196f),
+				new(0.204f, 0.376f, 0.267f),
+				new(0.243f, 0.314f, 0.541f),
+				new(0.369f, 0.294f, 0.51f),
+				new(0.443f, 0.255f, 0.443f),
 				new(whiteLow, whiteLow, whiteLow)
 			};
 
 			Color[] stateHigh =
 			{
-				new(0.95f, 0.3f, 0.31f),
-				new(0.92f, 0.44f, 0.12f),
-				new(0.98f, 0.76f, 0.26f),
-				new(0.25f, 0.66f, 0.31f),
-				new(0.2f, 0.5f, 1f),
-				new(0.6f, 0.4f, 0.98f),
-				new(0.84f, 0.33f, 0.9f),
+				new(1f, 0.424f, 0.408f),
+				new(1f, 0.58f, 0.251f),
+				new(0.988f, 0.808f, 0.353f),
+				new(0.329f, 0.839f, 0.471f),
+				new(0.408f, 0.659f, 1f),
+				new(0.729f, 0.565f, 1f),
+				new(0.941f, 0.478f, 0.957f),
 				new(whiteHigh, whiteHigh, whiteHigh)
 			};
 
@@ -96,10 +96,10 @@ namespace DLS.Graphics
 				StateLowCol = stateLow,
 				StateHighCol = stateHigh,
 				StateHoverCol = stateHover,
-				StateDisconnectedCol = Color.black,
-				DevPinHandle = MakeCol(0.31f),
+				StateDisconnectedCol = MakeCol255(74, 72, 88),
+				DevPinHandle = MakeCol255(74, 79, 94),
 				DevPinHandleHighlighted = MakeCol(0.7f),
-				PinCol = Color.black,
+				PinCol = MakeCol255(112, 118, 134),
 				PinLabelCol = new Color(0, 0, 0, 0.7f),
 				PinHighlightCol = Color.white,
 				PinInvalidCol = MakeCol(0.15f),
@@ -108,8 +108,8 @@ namespace DLS.Graphics
 					new(0.1f, 0.09f, 0.09f), new(1, 0.32f, 0.28f), new(0.19f, 0.15f, 0.15f), // Col A: OFF, ON, HIGHLIGHT
 					new(0.09f, 0.09f, 0.1f), new(0, 0.61f, 1f), new(0.15f, 0.15f, 0.19f) // Col B: OFF, ON, HIGHLIGHT
 				},
-				BackgroundCol = MakeCol255(66, 66, 69),
-				GridCol = MakeCol255(49, 49, 51),
+				BackgroundCol = MakeCol255(18, 20, 27),
+				GridCol = MakeCol255(32, 36, 46),
 			};
 		}
 
@@ -119,16 +119,16 @@ namespace DLS.Graphics
 			FontType fontBold = FontBold;
 			float fontSizeRegular = UIThemeLibrary.FontSizeMedium;
 
-			Color inactiveButtonCol = MakeCol255(48, 49, 54);
-			Color inactiveTextol = MakeCol255(112, 114, 122);
-			Color chipLibaryButtonOff = MakeCol255(43, 45, 51);
-			Color chipLibaryButtonOn = MakeCol255(72, 108, 233);
-			Color menuPanelCol = MakeCol255(32, 33, 37);
+			Color inactiveButtonCol = MakeCol255(36, 40, 50);
+			Color inactiveTextol = MakeCol255(132, 139, 158);
+			Color chipLibaryButtonOff = MakeCol255(38, 42, 53);
+			Color chipLibaryButtonOn = MakeCol255(64, 98, 232);
+			Color menuPanelCol = MakeCol255(30, 34, 43);
 
-			Color chipLibraryCollectionHighlightCol = MakeCol255(72, 108, 233);
-			Color chipLibraryChipHighlightCol = MakeCol255(86, 124, 245);
+			Color chipLibraryCollectionHighlightCol = MakeCol255(64, 98, 232);
+			Color chipLibraryChipHighlightCol = MakeCol255(98, 130, 255);
 
-			Color scrollBarCol = MakeCol255(72, 108, 233);
+			Color scrollBarCol = MakeCol255(64, 98, 232);
 
 
 			return new UIThemeDLS
@@ -140,19 +140,19 @@ namespace DLS.Graphics
 
 				// --- Menu colours ---
 				MenuPanelCol = menuPanelCol,
-				MenuBackgroundOverlayCol = new Color(0, 0, 0, 0.78f),
+				MenuBackgroundOverlayCol = new Color(0.02f, 0.025f, 0.035f, 0.7f),
 				// --- Buttons ---
-				ButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(61, 62, 68), MakeCol255(72, 108, 233), MakeCol255(55, 82, 181), Color.white, Color.white, Color.white),
-				ProjectSelectionButton = MakeButtonTheme(fontRegular, MakeCol255(37, 38, 43), MakeCol255(54, 72, 130), MakeCol255(58, 84, 184), Color.white, Color.white, Color.white),
-				ProjectSelectionButtonSelected = MakeButtonTheme(fontRegular, MakeCol255(72, 108, 233), MakeCol255(86, 124, 245), MakeCol255(55, 82, 181), Color.white, Color.white, Color.white),
-				ChipButton = MakeButtonTheme(fontRegular, MakeCol255(45, 46, 51), MakeCol255(61, 79, 137), MakeCol255(72, 108, 233), Color.white, Color.white, Color.white),
-				MainMenuButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(52, 53, 59), MakeCol255(72, 108, 233), MakeCol255(55, 82, 181), MakeCol255(235, 239, 255), Color.white, Color.white),
-				MenuButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(48, 50, 58), MakeCol255(72, 108, 233), MakeCol255(55, 82, 181), MakeCol255(235, 239, 255), Color.white, Color.white),
-				MenuPopupButtonTheme = MakeButtonThemeFull(fontRegular, MakeCol255(38, 39, 44), MakeCol255(55, 72, 126), MakeCol255(72, 108, 233), inactiveButtonCol, Color.white, Color.white, Color.white, inactiveTextol),
+				ButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(48, 53, 66), MakeCol255(64, 98, 232), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),
+				ProjectSelectionButton = MakeButtonTheme(fontRegular, MakeCol255(30, 34, 43), MakeCol255(44, 57, 104), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),
+				ProjectSelectionButtonSelected = MakeButtonTheme(fontRegular, MakeCol255(64, 98, 232), MakeCol255(98, 130, 255), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),
+				ChipButton = MakeButtonTheme(fontRegular, MakeCol255(38, 42, 53), MakeCol255(50, 64, 116), MakeCol255(64, 98, 232), Color.white, Color.white, Color.white),
+				MainMenuButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(42, 47, 59), MakeCol255(64, 98, 232), MakeCol255(58, 86, 200), MakeCol255(235, 239, 255), Color.white, Color.white),
+				MenuButtonTheme = MakeButtonTheme(fontRegular, MakeCol255(42, 47, 59), MakeCol255(64, 98, 232), MakeCol255(58, 86, 200), MakeCol255(235, 239, 255), Color.white, Color.white),
+				MenuPopupButtonTheme = MakeButtonThemeFull(fontRegular, MakeCol255(30, 34, 43), MakeCol255(44, 57, 104), MakeCol255(64, 98, 232), inactiveButtonCol, Color.white, Color.white, Color.white, inactiveTextol),
 
-				ChipLibraryCollectionToggleOff = MakeButtonTheme(fontRegular, MakeCol255(38, 39, 44), MakeCol255(55, 72, 126), chipLibraryCollectionHighlightCol, Color.white, Color.white, Color.white),
+				ChipLibraryCollectionToggleOff = MakeButtonTheme(fontRegular, MakeCol255(30, 34, 43), MakeCol255(44, 57, 104), chipLibraryCollectionHighlightCol, Color.white, Color.white, Color.white),
 				ChipLibraryCollectionToggleOn = MakeButtonThemeAuto(fontRegular, chipLibraryCollectionHighlightCol, Color.white),
-				ChipLibraryChipToggleOff = MakeButtonTheme(fontRegular, MakeCol255(44, 45, 50), MakeCol255(62, 79, 135), chipLibraryChipHighlightCol, Color.white, Color.white, Color.white),
+				ChipLibraryChipToggleOff = MakeButtonTheme(fontRegular, MakeCol255(36, 40, 50), MakeCol255(50, 64, 116), chipLibraryChipHighlightCol, Color.white, Color.white, Color.white),
 				ChipLibraryChipToggleOn = MakeButtonThemeAuto(fontRegular, chipLibraryChipHighlightCol, Color.white),
 
 				// --- Other stuff ---
@@ -160,24 +160,24 @@ namespace DLS.Graphics
 				{
 					font = fontBold,
 					fontSize = UIThemeLibrary.FontSizeVeryLarge,
-					bgCol = MakeCol255(22, 23, 27),
-					defaultTextCol = MakeCol255(94, 96, 105),
+					bgCol = MakeCol255(15, 17, 22),
+					defaultTextCol = MakeCol255(96, 103, 122),
 					textCol = Color.white,
-					focusBorderCol = MakeCol255(72, 108, 233)
+					focusBorderCol = MakeCol255(64, 98, 232)
 				},
 				OptionsWheel = new WheelSelectorTheme
 				{
-					backgroundCol = MakeCol255(29, 30, 34),
-					buttonTheme = MakeButtonTheme(fontBold, MakeCol255(48, 49, 55), MakeCol255(72, 108, 233), MakeCol255(55, 82, 181), Color.white, Color.white, Color.white),
+					backgroundCol = MakeCol255(21, 24, 31),
+					buttonTheme = MakeButtonTheme(fontBold, MakeCol255(42, 47, 59), MakeCol255(64, 98, 232), MakeCol255(58, 86, 200), Color.white, Color.white, Color.white),
 					textCol = Color.white,
-					inactiveTextCol = MakeCol255(112, 114, 122)
+					inactiveTextCol = MakeCol255(132, 139, 158)
 				},
 				ScrollTheme = new ScrollViewTheme
 				{
-					backgroundCol = MakeCol255(25, 26, 30),
+					backgroundCol = MakeCol255(19, 22, 28),
 					padding = 1,
-					scrollBarColBackground = MakeCol255(20, 21, 24),
-					scrollBarColInactive = MakeCol255(51, 53, 59),
+					scrollBarColBackground = MakeCol255(17, 19, 25),
+					scrollBarColInactive = MakeCol255(44, 49, 62),
 					scrollBarColNormal = scrollBarCol,
 					scrollBarColHover = Brighten(scrollBarCol, 0.05f, -0.025f),
 					scrollBarColPressed = Darken(scrollBarCol, 0.05f, 0.025f),
@@ -185,11 +185,11 @@ namespace DLS.Graphics
 				},
 				CheckBoxTheme = new CheckboxTheme
 				{
-					boxCol = MakeCol255(45, 47, 53),
+					boxCol = MakeCol255(38, 42, 53),
 					tickCol = Color.white
 				},
 				InfoBarCol = new Color(0.07f, 0.075f, 0.085f, 0.96f),
-				StarredBarCol = MakeCol255(27, 28, 32)
+				StarredBarCol = MakeCol255(19, 22, 28)
 			};
 
 			ButtonTheme MakeButtonThemeAuto(FontType font, Color colNormal, Color textCol)

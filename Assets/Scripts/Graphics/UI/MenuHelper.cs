@@ -18,9 +18,6 @@ namespace DLS.Graphics
 			Confirm
 		}
 
-		static readonly string[] CancelConfirmButtonNames = { "CANCEL", "CONFIRM" };
-		static readonly bool[] CancelConfirmInteractableState = { true, true };
-
 		static readonly string[] ButtonGroupNames = { "A", "B", "C" };
 		static readonly bool[] ButtonGroupInteractableStates = { true, true, true };
 
@@ -129,17 +126,19 @@ namespace DLS.Graphics
 			return buttonIndex;
 		}
 
-		public static CancelConfirmResult DrawCancelConfirmButtons(Vector2 topLeft, float width, bool addVerticalPadding, bool useKeyboardShortcuts = true, bool canCancel = true, bool canConfirm = true)
+		public static CancelConfirmResult DrawCancelConfirmButtons(Vector2 topLeft, float width, bool addVerticalPadding, bool useKeyboardShortcuts = true, bool canCancel = true, bool canConfirm = true, string confirmLabel = "SAVE", bool danger = false)
 		{
 			if (addVerticalPadding) topLeft += Vector2.down * (DefaultButtonSpacing * 3);
 			const int CancelIndex = 0;
 			const int ConfirmIndex = 1;
 
-			CancelConfirmInteractableState[CancelIndex] = canCancel;
-			CancelConfirmInteractableState[ConfirmIndex] = canConfirm;
-			int buttonIndex = MobileUI.IsActive
-				? UI.HorizontalButtonGroup(CancelConfirmButtonNames, CancelConfirmInteractableState, Theme.ButtonTheme, topLeft, new Vector2(width, PopupButtonHeight), DefaultButtonSpacing, 0, Anchor.TopLeft)
-				: UI.HorizontalButtonGroup(CancelConfirmButtonNames, CancelConfirmInteractableState, Theme.ButtonTheme, topLeft, width, DefaultButtonSpacing, 0, Anchor.TopLeft);
+			const float gap = DefaultButtonSpacing;
+			Vector2 size = new((width - gap) / 2, PopupButtonHeight);
+			ButtonTheme confirmTheme = MobileTheme.WithFontScale(danger ? MobileTheme.Danger : MobileTheme.Primary, 1 / 0.86f);
+			int buttonIndex = -1;
+			if (UI.Button("CANCEL", Theme.ButtonTheme, topLeft, size, canCancel, false, false, Anchor.TopLeft)) buttonIndex = CancelIndex;
+			if (UI.Button(confirmLabel, confirmTheme, topLeft + Vector2.right * (size.x + gap), size, canConfirm, false, false, Anchor.TopLeft)) buttonIndex = ConfirmIndex;
+			UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, size.y)));
 
 			if (useKeyboardShortcuts)
 			{

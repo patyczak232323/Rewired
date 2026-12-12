@@ -4,257 +4,142 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
-using UnityEngine;
 
 namespace DLS.Tests
 {
-	// The Snake project that comes with Rewired (Assets/Resources/BundledProjects/Snake) is
-	// built from Tools/EngineTests/Fixtures/RHDL/PIX6 and snake.pix6. These tests check that the shipped files
-	// match those sources and that the project runs.
-	//
-	// After changing the sources, rewrite the files with:
-	//   REWIRED_WRITE_BUNDLED=1 dotnet test Tools/EngineHarness --filter BundledProjectTests
+	// The example projects that come with Rewired (Assets/Resources/BundledProjects), as files:
+	// complete, opening without unsaved changes, and installing with their programs.
 	public class BundledProjectTests
 	{
-		const string ProjectName = "Snake";
-		static string ExamplesRoot => TestPaths.Examples;
-		static string BundledFolder => FolderOf(ProjectName);
-		internal static string FolderOf(string projectName) => Path.Combine(Application.dataPath, "Resources", BundledProjectInstaller.ResourcesFolder, projectName);
-
-		static readonly string[] Sources =
-		{
-			"Basics/04_DFF.rhdl",
-			"Basics/05_REG4.rhdl",
-			"PIX6/00_REG8.rhdl",
-			"PIX6/01_PIX6.rhdl",
-			"PIX6/03_SNAKE.rhdl"
-		};
-
-		// Keys of the Snake chip, by what they are wired to: the bits of the KEYS merge
-		// (most significant first) and the processor's RESET.
-		static readonly char[] KeyByMergeInput = { 'S', 'A', 'W', 'D' };
-		const char ResetKey = 'R';
+		static readonly string[] Projects = { "Basics", "Clock", "Computer" };
 
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
 
-		// Opening the example must not report unsaved changes: the comparison sees the saved chip
-		// as the editor describes it after loading (no colour on the chip's own outputs, the
-		// colour of every subchip output, none for buses).
 		[Test]
-		public void SavedChipsMatchWhatTheEditorDescribes()
+		public void TheExamplesAreTheOnesInstalled()
 		{
-			(_, ChipDescription[] chips) = CreateSnakeProject();
-			ChipLibrary library = TestLibrary.Create();
-			foreach (ChipDescription chip in chips) library.NotifyChipSaved(chip, false);
+			CollectionAssert.AreEqual(Projects, BundledProjectInstaller.ProjectNames);
+		}
 
-			ChipDescription snake = chips.Single(c => c.Name == "Snake");
-			ChipDescription normalized = Saver.WithEditorPinColours(snake, library);
-			Assert.AreNotSame(snake, normalized, "the RHDL chip should need the editor's defaults");
-			Assert.IsTrue(normalized.OutputPins.All(p => p.Colour == default));
-
-			foreach (SubChipDescription subChip in normalized.SubChips)
+		// Opening an example must not report unsaved changes: the saved chips already look the
+		// way the editor describes them after loading (no colour on the chip's own outputs, the
+		// colour of every subchip output).
+		[Test]
+		public void SavedChipsMatchWhatTheEditorDescribes([ValueSource(nameof(Projects))] string projectName)
+		{
+			(ChipLibrary library, List<ChipDescription> chips) = SavedChips.LoadProject(projectName);
+			foreach (ChipDescription chip in chips)
 			{
-				Assert.IsTrue(library.TryGetChipDescription(subChip.Name, out ChipDescription desc));
-				if (ChipTypeHelper.IsBusType(desc.ChipType))
+				Assert.AreSame(chip, Saver.WithEditorPinColours(chip, library), chip.Name);
+			}
+		}
+
+		// The editor orders a chip's pins by where they stand (top to bottom, then left to right)
+		// and saves them that way; the files must already be in that order, or the order of the
+		// pins would change (and the chip count as changed) the moment it is opened.
+		[Test]
+		public void PinsAreInTheEditorsOrder([ValueSource(nameof(Projects))] string projectName)
+		{
+			foreach (ChipDescription chip in SavedChips.LoadProject(projectName).chips)
+			{
+				foreach (PinDescription[] pins in new[] { chip.InputPins, chip.OutputPins })
 				{
-					Assert.IsNull(subChip.OutputPinColourInfo, subChip.Name);
-					continue;
+					PinDescription[] sorted = pins.OrderByDescending(p => p.Position.y).ThenBy(p => p.Position.x).ToArray();
+					CollectionAssert.AreEqual(sorted.Select(p => p.ID), pins.Select(p => p.ID), chip.Name);
 				}
-
-				CollectionAssert.AreEqual(desc.OutputPins.Select(p => (p.Colour, p.ID)).ToArray(),
-					subChip.OutputPinColourInfo.Select(c => (c.PinColour, c.PinID)).ToArray(), subChip.Name);
 			}
-
-			// Already in the editor's form: nothing to change, and no copy is made.
-			Assert.AreSame(normalized, Saver.WithEditorPinColours(normalized, library));
-			Assert.IsFalse(Saver.HasUnsavedChanges(normalized, Saver.WithEditorPinColours(snake, library)));
 		}
 
-		public static (ProjectDescription project, ChipDescription[] chips) CreateSnakeProject()
-		{
-			(ChipLibrary library, List<ChipDescription> chips) = CompiledSources.Build(Sources.Select(source => Path.Combine(ExamplesRoot, source)));
-
-			ChipDescription pix6 = chips.Single(c => c.Name == "Pix6");
-			uint[] rom = new uint[256];
-			uint[] program = Pix6Assembler.Assemble(File.ReadAllText(Path.Combine(ExamplesRoot, "PIX6", "snake.pix6")));
-			Array.Copy(program, rom, program.Length);
-			int romIndex = Array.FindIndex(pix6.SubChips, s => s.Name == ChipTypeHelper.GetName(ChipType.Rom_256x16));
-			pix6.SubChips[romIndex].InternalData = rom;
-
-			ChipDescription snake = chips.Single(c => c.Name == "Snake");
-			BindKeys(snake);
-
-			ProjectDescription project = new()
-			{
-				ProjectName = ProjectName,
-				DLSVersion_LastSaved = Main.DLSVersion.ToString(),
-				DLSVersion_EarliestCompatible = Main.DLSVersion_EarliestCompatible.ToString(),
-				CreationTime = new DateTime(2026, 10, 30),
-				LastSaveTime = new DateTime(2026, 10, 30),
-				Prefs_MainPinNamesDisplayMode = 1,
-				Prefs_ChipPinNamesDisplayMode = 1,
-				// One instruction takes two simulation steps (clock low, clock high).
-				Prefs_SimTargetStepsPerSecond = 8000,
-				Prefs_SimStepsPerClockTick = 1,
-				Prefs_SimOwnClockSpeed = true, // an example runs at its own speed, not the one set for all projects
-				AllCustomChipNames = chips.Select(c => c.Name).ToArray(),
-				StarredList = BuiltinCollectionCreator.GetDefaultStarredList().ToList(),
-				ChipCollections = BuiltinCollectionCreator.CreateDefaultChipCollections()
-					.Append(new ChipCollection("PIX6", chips.Select(c => c.Name).ToArray()))
-					.ToList(),
-				StartupChipName = snake.Name
-			};
-
-			return (project, chips.ToArray());
-		}
-
-		// The keys wired to the KEYS merge steer; the one left over resets. The power-on pulse
-		// is made long enough to cover a rising clock edge.
-		static void BindKeys(ChipDescription snake)
-		{
-			string keyName = ChipTypeHelper.GetName(ChipType.Key);
-			int mergeId = snake.SubChips.Single(s => s.Name == ChipTypeHelper.GetName(ChipType.Merge_1To4Bit)).ID;
-
-			for (int i = 0; i < snake.SubChips.Length; i++)
-			{
-				string name = snake.SubChips[i].Name;
-				if (name == ChipTypeHelper.GetName(ChipType.Pulse)) snake.SubChips[i].InternalData = new uint[] { PowerOnPulseSteps, 0, 0 };
-				if (name != keyName) continue;
-
-				int id = snake.SubChips[i].ID;
-				WireDescription[] wires = snake.Wires.Where(w => w.SourcePinAddress.PinOwnerID == id).ToArray();
-				WireDescription toMerge = wires.FirstOrDefault(w => w.TargetPinAddress.PinOwnerID == mergeId);
-				char key = wires.Length == 1 && toMerge.TargetPinAddress.PinOwnerID == mergeId ? KeyByMergeInput[toMerge.TargetPinAddress.PinID] : ResetKey;
-				snake.SubChips[i].InternalData = new uint[] { key };
-			}
-
-			Assert.AreEqual(5, snake.SubChips.Count(s => s.Name == keyName));
-			CollectionAssert.AreEquivalent("WASDR", snake.SubChips.Where(s => s.Name == keyName).Select(s => (char)s.InternalData[0]));
-		}
-
-		const uint PowerOnPulseSteps = 4;
-
+		// No collection of an example may take the name of one the editor already has.
 		[Test]
-		public void BundledFilesMatchTheSources()
+		public void CollectionsHaveTheirOwnNames([ValueSource(nameof(Projects))] string projectName)
 		{
-			(ProjectDescription project, ChipDescription[] chips) = CreateSnakeProject();
-			CheckBundledFiles(BundledFolder, project, chips);
-		}
-
-		// Compares the shipped files with the project built from the sources, or rewrites them
-		// when REWIRED_WRITE_BUNDLED=1.
-		internal static void CheckBundledFiles(string bundledFolder, ProjectDescription project, ChipDescription[] chips)
-		{
-			if (Environment.GetEnvironmentVariable("REWIRED_WRITE_BUNDLED") == "1")
-			{
-				Write(bundledFolder, project, chips);
-				Assert.Pass("bundled project written");
-			}
-
-			string projectPath = Path.Combine(bundledFolder, "ProjectDescription.json");
-			Assert.IsTrue(File.Exists(projectPath), "missing " + projectPath);
-			ProjectDescription shipped = Serializer.DeserializeProjectDescription(File.ReadAllText(projectPath));
-			Assert.AreEqual(project.StartupChipName, shipped.StartupChipName);
-			CollectionAssert.AreEqual(project.AllCustomChipNames, shipped.AllCustomChipNames);
-			Assert.AreEqual(project.Prefs_SimTargetStepsPerSecond, shipped.Prefs_SimTargetStepsPerSecond);
-			Assert.AreEqual(project.Prefs_SimStepsPerClockTick, shipped.Prefs_SimStepsPerClockTick);
-			Assert.AreEqual(project.Prefs_SimOwnClockSpeed, shipped.Prefs_SimOwnClockSpeed);
-
-			string[] chipFiles = Directory.GetFiles(Path.Combine(bundledFolder, "Chips"), "*.json");
-			CollectionAssert.AreEquivalent(chips.Select(c => c.Name + ".json"), chipFiles.Select(Path.GetFileName));
-
-			// Compare what the chips do, not where their parts are drawn: chip sizes (and with
-			// them the layout) depend on whether the editor's fonts are loaded.
-			foreach (ChipDescription chip in chips)
-			{
-				ChipDescription shippedChip = Serializer.DeserializeChipDescription(File.ReadAllText(Path.Combine(bundledFolder, "Chips", chip.Name + ".json")));
-				Assert.AreEqual(Logic(chip), Logic(shippedChip), $"{chip.Name} differs from its source; see the comment at the top of BundledProjectTests");
-			}
-		}
-
-		static string Logic(ChipDescription chip)
-		{
-			IEnumerable<string> lines = new[] { chip.Name }
-				.Concat(chip.InputPins.Select(p => $"in {p.ID} {p.Name} {p.BitCount}"))
-				.Concat(chip.OutputPins.Select(p => $"out {p.ID} {p.Name} {p.BitCount}"))
-				.Concat(chip.SubChips.Select(s => $"sub {s.ID} {s.Name} {string.Join(",", s.InternalData ?? Array.Empty<uint>())}"))
-				.Concat(chip.Wires.Select(w => $"wire {w.SourcePinAddress.PinOwnerID}.{w.SourcePinAddress.PinID} {w.TargetPinAddress.PinOwnerID}.{w.TargetPinAddress.PinID}"));
-			return string.Join("\n", lines.OrderBy(l => l, StringComparer.Ordinal));
-		}
-
-		static void Write(string bundledFolder, ProjectDescription project, ChipDescription[] chips)
-		{
-			string chipsFolder = Path.Combine(bundledFolder, "Chips");
-			Directory.CreateDirectory(chipsFolder);
-			foreach (string old in Directory.GetFiles(chipsFolder, "*.json")) File.Delete(old);
-
-			File.WriteAllText(Path.Combine(bundledFolder, "ProjectDescription.json"), Serializer.SerializeProjectDescription(project));
-			foreach (ChipDescription chip in chips)
-			{
-				File.WriteAllText(Path.Combine(chipsFolder, chip.Name + ".json"), Serializer.SerializeChipDescription(chip));
-			}
-
-			// Unity needs a .meta file next to every asset and folder.
-			string resources = Path.Combine(Application.dataPath, "Resources");
-			foreach (string folder in new[] { resources, Path.GetDirectoryName(bundledFolder), bundledFolder, chipsFolder }) WriteMeta(folder, true);
-			foreach (string file in Directory.GetFiles(bundledFolder, "*.json", SearchOption.AllDirectories)) WriteMeta(file, false);
-		}
-
-		static void WriteMeta(string path, bool folder)
-		{
-			string meta = path + ".meta";
-			if (File.Exists(meta)) return;
-			string guid = Guid.NewGuid().ToString("N");
-			File.WriteAllText(meta, folder
-				? $"fileFormatVersion: 2\nguid: {guid}\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {{}}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n"
-				: $"fileFormatVersion: 2\nguid: {guid}\nTextScriptImporter:\n  externalObjects: {{}}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n");
+			ProjectDescription project = Serializer.DeserializeProjectDescription(File.ReadAllText(Path.Combine(SavedChips.ProjectFolder(projectName), "ProjectDescription.json")));
+			string[] names = project.ChipCollections.Select(c => c.Name).ToArray();
+			CollectionAssert.AllItemsAreUnique(names);
 		}
 
 		[Test]
-		public void SnakeBootsWithoutPressingReset()
+		public void BundledProjectsAreComplete([ValueSource(nameof(Projects))] string projectName)
 		{
-			(ProjectDescription _, ChipDescription[] chips) = CreateSnakeProject();
-			ChipLibrary library = TestLibrary.Create(chips);
-			ChipDescription snake = chips.Single(c => c.Name == "Snake");
+			(ChipLibrary library, List<ChipDescription> chips) = SavedChips.LoadProject(projectName);
+			string[] files = Directory.GetFiles(Path.Combine(SavedChips.ProjectFolder(projectName), "Chips"), "*.json");
+			CollectionAssert.AreEquivalent(files.Select(Path.GetFileNameWithoutExtension), chips.Select(c => c.Name));
+			foreach (SubChipDescription subChip in chips.SelectMany(c => c.SubChips)) Assert.IsTrue(library.HasChip(subChip.Name), subChip.Name);
 
-			RewiredEngine.Reset();
-			RewiredEngine.StepsPerClockTransition = 1;
-			SimChip root = RewiredEngine.BuildChip(snake, library);
-			RewiredEngine.EnsureInitialized(root, Array.Empty<DevPinInstance>(), null);
+			ProjectDescription project = Serializer.DeserializeProjectDescription(File.ReadAllText(Path.Combine(SavedChips.ProjectFolder(projectName), "ProjectDescription.json")));
+			Assert.IsTrue(chips.Any(c => c.Name == project.StartupChipName));
+			Assert.AreEqual(true, project.Prefs_SimOwnClockSpeed, "each example runs at its own speed");
+		}
 
-			SimChip screen = Find(root, ChipType.DisplayRGB64);
-			uint wall = DisplayRgb64.PackColour(4, 4, 4);
-			for (int i = 0; i < 4000 && screen.InternalState[DisplayRgb64.FrontOffset] != wall; i++)
+		// Every wire either starts at a pin or branches off an earlier wire of the same signal,
+		// exactly as the editor saves it.
+		[Test]
+		public void BranchingWiresPointBackToTheirSignal([ValueSource(nameof(Projects))] string projectName)
+		{
+			foreach (ChipDescription chip in SavedChips.LoadProject(projectName).chips)
 			{
-				RewiredEngine.RunStep(root, Array.Empty<DevPinInstance>(), null);
+				for (int i = 0; i < chip.Wires.Length; i++)
+				{
+					WireDescription wire = chip.Wires[i];
+					if (wire.ConnectionType == WireConnectionType.ToPins) continue;
+					Assert.AreEqual(WireConnectionType.ToWireSource, wire.ConnectionType);
+					Assert.Less(wire.ConnectedWireIndex, i, chip.Name);
+					WireDescription trunk = chip.Wires[wire.ConnectedWireIndex];
+					Assert.AreEqual(trunk.SourcePinAddress, wire.SourcePinAddress, chip.Name);
+					Assert.Less(wire.ConnectedWireSegmentIndex, trunk.Points.Length - 1, chip.Name);
+				}
 			}
+		}
 
-			Assert.AreEqual(wall, screen.InternalState[DisplayRgb64.FrontOffset], "the walls should be shown");
-			Assert.AreEqual(wall, screen.InternalState[DisplayRgb64.FrontOffset + 63 * 64 + 63]);
+		[Test]
+		public void TheComputerHoldsTheSnakeProgram()
+		{
+			(ChipLibrary library, _) = SavedChips.LoadProject("Computer");
+			string path = Path.Combine(SavedChips.ProjectFolder("Computer"), "Programs", "snake.txt");
+			uint[] program = ProgramFile.Read("snake.txt", File.ReadAllBytes(path));
+
+			SubChipDescription rom = library.GetChipDescription("COMPUTER").SubChips.Single(s => s.Name == ChipTypeHelper.GetName(ChipType.Rom_256x16));
+			Assert.AreEqual("snake.txt", rom.RomFile);
+			CollectionAssert.AreEqual(ProgramFile.Slice(program, 0, 256), rom.InternalData);
+		}
+
+		[Test]
+		public void KeysAreBound()
+		{
+			(ChipLibrary library, _) = SavedChips.LoadProject("Computer");
+			CollectionAssert.AreEquivalent("WASDR", Keys(library.GetChipDescription("COMPUTER")));
+			(library, _) = SavedChips.LoadProject("Clock");
+			CollectionAssert.AreEquivalent("HMR", Keys(library.GetChipDescription("DIGITAL CLOCK")));
+
+			static IEnumerable<char> Keys(ChipDescription chip) =>
+				chip.SubChips.Where(s => s.Name == ChipTypeHelper.GetName(ChipType.Key)).Select(s => (char)s.InternalData[0]);
 		}
 
 		[Test]
 		public void InstallerWritesTheProjectOnce()
 		{
-			(ProjectDescription project, ChipDescription[] chips) = CreateSnakeProject();
-			string name = "Snake install test " + Guid.NewGuid().ToString("N");
+			(_, List<ChipDescription> chips) = SavedChips.LoadProject("Computer");
+			string name = "Computer install test " + Guid.NewGuid().ToString("N");
 			try
 			{
-				string projectJson = Serializer.SerializeProjectDescription(project);
+				string folder = SavedChips.ProjectFolder("Computer");
+				string projectJson = File.ReadAllText(Path.Combine(folder, "ProjectDescription.json"));
 				string[] chipJsons = chips.Select(Serializer.SerializeChipDescription).ToArray();
+				(string, string)[] programs = { ("snake.txt", File.ReadAllText(Path.Combine(folder, "Programs", "snake.txt"))) };
 
-				Assert.IsTrue(BundledProjectInstaller.Install(name, projectJson, chipJsons));
-				Assert.IsFalse(BundledProjectInstaller.Install(name, projectJson, chipJsons), "an existing project is left alone");
+				Assert.IsTrue(BundledProjectInstaller.Install(name, projectJson, chipJsons, programs));
+				Assert.IsFalse(BundledProjectInstaller.Install(name, projectJson, chipJsons, programs), "an existing project is left alone");
 
 				ProjectDescription loaded = Loader.LoadProjectDescription(name);
 				Assert.AreEqual(name, loaded.ProjectName);
-				Assert.AreEqual("Snake", loaded.StartupChipName);
+				Assert.AreEqual("COMPUTER", loaded.StartupChipName);
 				foreach (ChipDescription chip in chips) Assert.IsTrue(File.Exists(SavePaths.GetProjectChipPath(name, chip.Name)), chip.Name);
+				Assert.IsTrue(File.Exists(Path.Combine(SavePaths.GetProjectPath(name), "Programs", "snake.txt")));
 			}
 			finally
 			{
@@ -263,15 +148,17 @@ namespace DLS.Tests
 			}
 		}
 
-		internal static SimChip Find(SimChip chip, ChipType type)
+		internal static SimChip Find(SimChip chip, ChipType type) => FindAll(chip, type).FirstOrDefault();
+
+		// The chips of a type inside a chip, in the order the chip lists its parts.
+		internal static IEnumerable<SimChip> FindAll(SimChip chip, ChipType type)
 		{
-			if (chip.ChipType == type) return chip;
+			if (chip.ChipType == type) yield return chip;
 			foreach (SimChip sub in chip.SubChips)
 			{
-				SimChip found = sub == null ? null : Find(sub, type);
-				if (found != null) return found;
+				if (sub == null) continue;
+				foreach (SimChip found in FindAll(sub, type)) yield return found;
 			}
-			return null;
 		}
 	}
 }

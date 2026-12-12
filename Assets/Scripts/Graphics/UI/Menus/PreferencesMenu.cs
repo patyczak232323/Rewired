@@ -11,7 +11,7 @@ namespace DLS.Graphics
 	public static class PreferencesMenu
 	{
 		const float entrySpacing = 0.5f;
-		const float menuWidth = 55;
+		const float menuWidth = MainMenu.SettingsWidth;
 		const float verticalOffset = 22;
 
 		public const int DisplayMode_Always = 0;
@@ -73,7 +73,7 @@ namespace DLS.Graphics
 		const int ClockScope_ThisProject = 1;
 
 		static readonly Vector2 entrySize = new(menuWidth, DrawSettings.SelectorWheelHeight);
-		public static readonly Vector2 settingFieldSize = new(entrySize.x / 3, entrySize.y);
+		public static readonly Vector2 settingFieldSize = new(entrySize.x * 0.42f, entrySize.y);
 
 		// ---- State ----
 		static readonly UIHandle ID_MainPinNames = new("PREFS_MainPinNames");
@@ -122,11 +122,16 @@ namespace DLS.Graphics
 			Color labelCol = Color.white;
 			Vector2 topLeft = UI.Centre + new Vector2(-menuWidth / 2, verticalOffset);
 			Vector2 labelPosCurr = topLeft;
+			if (tab != Tab.Project)
+			{
+				DrawOtherTab(panelID, topLeft);
+				return;
+			}
 
 			using (UI.BeginBoundsScope(true))
 			{
-				Bounds2D titleBounds = RewiredUI.DrawSectionHeader("PREFERENCES", labelPosCurr, menuWidth, true);
-				labelPosCurr = titleBounds.BottomLeft + Vector2.down * 0.7f;
+				DrawTabs(topLeft);
+				labelPosCurr = topLeft + Vector2.down * (TabsHeight + 0.4f);
 
 				// ---- Draw settings ----
 				DrawHeader("DISPLAY:");
@@ -145,7 +150,7 @@ namespace DLS.Graphics
 				AddSpacing();
 				// Draw current simulation speed
 				Vector2 tickLabelRight = MenuHelper.DrawLabelSectionOfLabelInputPair(labelPosCurr, entrySize, "Clock speed now (Hz)", labelCol * 0.75f, true);
-				UI.DrawPanel(tickLabelRight, settingFieldSize, new Color(0.18f, 0.18f, 0.18f), Anchor.CentreRight);
+				UI.DrawPanel(tickLabelRight, settingFieldSize, RewiredUI.Surface, Anchor.CentreRight);
 				UI.DrawText(currentSimSpeedString, theme.FontBold, theme.FontSizeRegular, tickLabelRight + new Vector2(inputTextPad - settingFieldSize.x, 0), Anchor.TextCentreLeft, currentSimSpeedStringColour);
 
 				// Draw cancel/confirm buttons
@@ -209,6 +214,61 @@ namespace DLS.Graphics
 
 		}
 
+
+		// ---- Tabs: this project's settings, those for all projects, and the shortcuts ----
+
+		enum Tab
+		{
+			Project,
+			AllProjects,
+			Shortcuts
+		}
+
+		const float TabsHeight = 2.6f;
+		static Tab tab;
+		static readonly string[] tabNames = { "THIS PROJECT", "ALL PROJECTS", "SHORTCUTS" };
+
+		static void DrawTabs(Vector2 topLeft)
+		{
+			WheelSelectorTheme theme = DrawSettings.ActiveUITheme.OptionsWheel;
+			theme.buttonTheme.fontSize *= 0.8f;
+			Tab chosen = (Tab)UI.WheelSelector((int)tab, tabNames, topLeft, new Vector2(menuWidth, TabsHeight), theme, Anchor.TopLeft);
+			if (chosen == tab) return;
+
+			tab = chosen;
+			if (tab == Tab.Project) UpdateUIFromDescription();
+			else MainMenu.BeginEditingSettings();
+		}
+
+		static void DrawOtherTab(Draw.ID panelID, Vector2 topLeft)
+		{
+			// As tall as the screen allows: these tabs hold more than the project's own.
+			topLeft.y = UI.Height - 2.5f;
+			float height = UI.Height - 5;
+			Vector2 closeSize = new(12, DrawSettings.ButtonHeight);
+			Bounds2D area = Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(menuWidth, height));
+			MenuHelper.DrawReservedMenuPanel(panelID, area);
+
+			Tab shown = tab;
+			DrawTabs(topLeft);
+			Vector2 contentTopLeft = topLeft + Vector2.down * (TabsHeight + 1);
+			float contentHeight = height - TabsHeight - closeSize.y - 2;
+			if (shown == Tab.AllProjects) MainMenu.DrawSettingsBody(topLeft.x, contentTopLeft.y, area.Bottom + closeSize.y + 1);
+			else MainMenu.DrawKeyBindingsList(contentTopLeft, new Vector2(menuWidth, contentHeight));
+
+			bool close = UI.Button("CLOSE", DrawSettings.ActiveUITheme.ButtonTheme, area.BottomLeft, closeSize, true, false, false, Anchor.BottomLeft);
+			if (KeyboardShortcuts.CancelShortcutTriggered)
+			{
+				if (MainMenu.IsCapturingShortcut) MainMenu.CancelShortcutCapture();
+				else close = true;
+			}
+
+			if (!close) return;
+			MainMenu.CancelShortcutCapture();
+			// Nothing of the project's own was changed in these tabs since its tab was left.
+			Project.ActiveProject.UpdateAndSaveProjectDescription(Project.ActiveProject.description);
+			UIDrawer.SetActiveMenu(UIDrawer.MenuType.None);
+		}
 
 		static void DrawMobileMenu(Project project)
 		{
@@ -282,7 +342,7 @@ namespace DLS.Graphics
 				"Clock now (Hz)",
 				labelCol * 0.75f,
 				true);
-			UI.DrawPanel(currentRight, new Vector2(fieldWidth, mobileEntrySize.y), new Color(0.18f, 0.18f, 0.18f), Anchor.CentreRight);
+			UI.DrawPanel(currentRight, new Vector2(fieldWidth, mobileEntrySize.y), RewiredUI.Surface, Anchor.CentreRight);
 			UI.DrawText(
 				currentSimSpeedString,
 				theme.FontBold,
@@ -362,6 +422,7 @@ namespace DLS.Graphics
 		public static void OnMenuOpened()
 		{
 			originalProjectDesc = Project.ActiveProject.description;
+			tab = Tab.Project;
 
 			UpdateUIFromDescription();
 
@@ -511,6 +572,6 @@ namespace DLS.Graphics
 			return frequencyErrorCol;
 		}
 
-		static string CreateShortcutString(string s) => UI.CreateColouredText("  " +s, new Color(1, 1, 1, 0.3f));
+		static string CreateShortcutString(string s) => UI.CreateColouredText("  " +s, new Color(1, 1, 1, 0.6f));
 	}
 }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DLS.Game;
 using Seb.Helpers;
 using Seb.Types;
 using Seb.Vis;
@@ -29,22 +30,22 @@ namespace DLS.Graphics
 	// Colours, button styles and vector icons shared by the touch interface.
 	public static class MobileTheme
 	{
-		public static Color BarCol => ColHelper.MakeCol255(21, 22, 26);
-		public static Color PanelCol => ColHelper.MakeCol255(27, 28, 33);
-		public static Color CardCol => ColHelper.MakeCol255(36, 38, 44);
-		public static Color LineCol => ColHelper.MakeCol255(54, 56, 63);
+		public static Color BarCol => ColHelper.MakeCol255(22, 25, 32);
+		public static Color PanelCol => ColHelper.MakeCol255(28, 32, 41);
+		public static Color CardCol => ColHelper.MakeCol255(40, 45, 57);
+		public static Color LineCol => ColHelper.MakeCol255(60, 66, 82);
 		public static Color Accent => RewiredUI.Accent;
 		public static Color TextCol => Color.white;
 		public static Color SecondaryTextCol => RewiredUI.SecondaryText;
 		public static Color DimTextCol => RewiredUI.DimText;
 		public static Color WarningCol => new(1f, 0.82f, 0.3f);
 
-		static readonly Color inactiveButtonCol = ColHelper.MakeCol255(38, 39, 44);
-		static readonly Color inactiveTextCol = ColHelper.MakeCol255(104, 106, 114);
+		static readonly Color inactiveButtonCol = ColHelper.MakeCol255(34, 38, 48);
+		static readonly Color inactiveTextCol = ColHelper.MakeCol255(132, 139, 158);
 
-		public static ButtonTheme Neutral => Make(ColHelper.MakeCol255(46, 48, 55), ColHelper.MakeCol255(58, 61, 70), Color.white);
-		public static ButtonTheme Quiet => Make(ColHelper.MakeCol255(34, 36, 41), ColHelper.MakeCol255(50, 53, 61), Color.white);
-		public static ButtonTheme Primary => Make(ColHelper.MakeCol255(72, 108, 233), ColHelper.MakeCol255(92, 126, 245), Color.white);
+		public static ButtonTheme Neutral => Make(ColHelper.MakeCol255(50, 56, 71), ColHelper.MakeCol255(64, 71, 90), Color.white);
+		public static ButtonTheme Quiet => Make(ColHelper.MakeCol255(38, 43, 54), ColHelper.MakeCol255(54, 60, 76), Color.white);
+		public static ButtonTheme Primary => Make(ColHelper.MakeCol255(64, 98, 232), ColHelper.MakeCol255(98, 130, 255), Color.white);
 		public static ButtonTheme Danger => Make(ColHelper.MakeCol255(122, 44, 48), ColHelper.MakeCol255(156, 58, 62), Color.white);
 		public static ButtonTheme Toggle(bool on) => on ? Primary : Neutral;
 
@@ -235,13 +236,10 @@ namespace DLS.Graphics
 		// A raised card with a thin outline, used for floating bars and sheets.
 		public static Bounds2D Card(Vector2 pos, Vector2 size, Anchor anchor)
 		{
-			UI.DrawPanel(pos, size, CardCol, anchor);
+			UI.DrawRoundedPanel(pos, size, LineCol, anchor, 0.45f);
 			Bounds2D bounds = UI.PrevBounds;
 			const float w = 0.06f;
-			UI.DrawLine(bounds.BottomLeft, bounds.TopLeft, w, LineCol);
-			UI.DrawLine(bounds.TopLeft, bounds.TopRight, w, LineCol);
-			UI.DrawLine(bounds.TopRight, bounds.BottomRight, w, LineCol);
-			UI.DrawLine(bounds.BottomRight, bounds.BottomLeft, w, LineCol);
+			UI.DrawRoundedPanel(bounds.Centre, size - Vector2.one * (w * 2), CardCol, Anchor.Centre, 0.45f - w);
 			UI.OverridePreviousBounds(bounds);
 			return bounds;
 		}
@@ -261,6 +259,7 @@ namespace DLS.Graphics
 		// Splits text into lines that fit a width, breaking between words.
 		public static List<string> Wrap(string text, float width, float scale, bool bold = false)
 		{
+			text = Language.Translate(text);
 			List<string> lines = new();
 			string line = string.Empty;
 			foreach (string word in (text ?? string.Empty).Split(' '))
@@ -281,6 +280,7 @@ namespace DLS.Graphics
 		// Cuts a label to fit a width, ending it with "..." when shortened.
 		public static string Fit(string text, float width, float scale, bool bold = false)
 		{
+			text = Language.Translate(text);
 			if (string.IsNullOrEmpty(text) || TextWidth(text, scale, bold) <= width) return text;
 			for (int len = text.Length - 1; len > 1; len--)
 			{

@@ -120,6 +120,8 @@ namespace DLS.Simulation
 			DeterministicSimulator.EnsureInitialized(root, inputPins, audioState);
 		}
 
+		public static void NotifyPortNumbersChanged() => DeterministicSimulator.PortNumbersChanged = true;
+
 		public static void SetInspectionChip(SimChip chip) =>
 			DeterministicSimulator.SetInspectionChip(chip);
 

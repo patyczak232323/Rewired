@@ -103,6 +103,12 @@ namespace DLS.Description
 
 		// How it does (GpuMode).
 		public int GpuSimulationMode;
+
+		// The language of the interface (Language.Choice); 0 is the computer's.
+		public int Language;
+
+		// Larger text in the bars, panels and menus.
+		public bool LargeText;
 		public ShortcutBinding[] KeyBindings;
 
 		// Example projects that came with Rewired and were already copied into the projects

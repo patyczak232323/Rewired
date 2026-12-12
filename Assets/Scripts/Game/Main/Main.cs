@@ -70,7 +70,9 @@ namespace DLS.Game
 				if (project == null) return false;
 
 				TextAsset[] chips = Resources.LoadAll<TextAsset>($"{folder}/Chips");
-				BundledProjectInstaller.Install(name, project.text, chips.Select(c => c.text));
+				// Unity drops the extension of a text asset; the programs are all .txt files
+				TextAsset[] programs = Resources.LoadAll<TextAsset>($"{folder}/Programs");
+				BundledProjectInstaller.Install(name, project.text, chips.Select(c => c.text), programs.Select(p => (p.name + ".txt", p.text)));
 				return true;
 			}
 			catch (Exception e)
@@ -86,6 +88,7 @@ namespace DLS.Game
 			ActiveAppSettings = AppSettings.Normalize(settings);
 			Simulation.GpuSimulator.SelectedDevice = ActiveAppSettings.GpuSimulationDevice;
 			Simulation.GpuSimulator.Mode = ActiveAppSettings.GpuSimulationMode == (int)Simulation.GpuMode.EveryGate ? Simulation.GpuMode.EveryGate : Simulation.GpuMode.Auto;
+			Language.Set((Language.Choice)ActiveAppSettings.Language);
 			Saver.SaveAppSettings(ActiveAppSettings);
 		}
 
@@ -114,6 +117,7 @@ namespace DLS.Game
 			ActiveAppSettings = newSettings;
 			Simulation.GpuSimulator.SelectedDevice = newSettings.GpuSimulationDevice;
 			Simulation.GpuSimulator.Mode = newSettings.GpuSimulationMode == (int)Simulation.GpuMode.EveryGate ? Simulation.GpuMode.EveryGate : Simulation.GpuMode.Auto;
+			Language.Set((Language.Choice)newSettings.Language);
 			Saver.SaveAppSettings(newSettings);
 			// Apply settings to app. Window size and mode are desktop settings: on a phone
 			// SetResolution fixes the drawing surface to the size the screen had at start-up, so

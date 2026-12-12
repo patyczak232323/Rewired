@@ -51,7 +51,10 @@ namespace DLS.Description
 		Buzzer,
 
 		// ---- Displays (added later; new values go at the end to keep saved numbers) ----
-		DisplayRGB64
+		DisplayRGB64,
+
+		// ---- Talking to programs ----
+		Port
 
 	}
 }

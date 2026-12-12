@@ -1,5 +1,6 @@
 using DLS.Description;
 using Seb.Helpers;
+using Seb.Vis.UI;
 using UnityEngine;
 
 namespace DLS.Game
@@ -45,7 +46,7 @@ namespace DLS.Game
 		// Acts as Escape next frame, for an on-screen BACK button where no virtual keyboard
 		// input exists (the desktop preview of the touch interface).
 		public static void ScheduleCancel() => virtualCancelFrame = Time.frameCount + 1;
-		public static bool ConfirmShortcutTriggered => InputHelper.IsKeyDownThisFrame(KeyCode.Return) || InputHelper.IsKeyDownThisFrame(KeyCode.KeypadEnter);
+		public static bool ConfirmShortcutTriggered => !UI.HasKeyboardFocus && (InputHelper.IsKeyDownThisFrame(KeyCode.Return) || InputHelper.IsKeyDownThisFrame(KeyCode.KeypadEnter));
 		public static bool DeleteShortcutTriggered => InputHelper.IsKeyDownThisFrame(KeyCode.Backspace) || InputHelper.IsKeyDownThisFrame(KeyCode.Delete);
 		public static bool SimNextStepShortcutTriggered => Triggered(ShortcutAction.SimulationNextStep);
 		public static bool SimPauseToggleShortcutTriggered => Triggered(ShortcutAction.SimulationPause);
@@ -72,34 +73,34 @@ namespace DLS.Game
 		public static string GetActionDisplayName(ShortcutAction action) =>
 			action switch
 			{
-				ShortcutAction.MainMenuNewProject => "New Project",
-				ShortcutAction.MainMenuOpenProject => "Open Project",
+				ShortcutAction.MainMenuNewProject => "New project",
+				ShortcutAction.MainMenuOpenProject => "Open project",
 				ShortcutAction.MainMenuSettings => "Settings",
 				ShortcutAction.MainMenuQuit => "Quit",
 				ShortcutAction.Save => "Save",
-				ShortcutAction.ChipLibrary => "Chip Library",
-				ShortcutAction.Preferences => "Preferences",
-				ShortcutAction.CreateNewChip => "Create New Chip",
-				ShortcutAction.QuitToMainMenu => "Quit To Main Menu",
+				ShortcutAction.ChipLibrary => "Chip library",
+				ShortcutAction.Preferences => "Project settings",
+				ShortcutAction.CreateNewChip => "New chip",
+				ShortcutAction.QuitToMainMenu => "Back to the main menu",
 				ShortcutAction.Search => "Search",
 				ShortcutAction.Duplicate => "Duplicate",
-				ShortcutAction.ToggleGrid => "Toggle Grid",
-				ShortcutAction.ResetCamera => "Reset Camera",
+				ShortcutAction.ToggleGrid => "Show or hide the grid",
+				ShortcutAction.ResetCamera => "Fit the chip to the screen",
 				ShortcutAction.Undo => "Undo",
 				ShortcutAction.Redo => "Redo",
-				ShortcutAction.SimulationNextStep => "Simulation Step",
-				ShortcutAction.SimulationPause => "Pause / Resume Simulation",
-				ShortcutAction.MirrorHorizontal => "Mirror Horizontal",
-				ShortcutAction.MirrorVertical => "Mirror Vertical",
-				ShortcutAction.SelectAll => "Select All",
+				ShortcutAction.SimulationNextStep => "Simulation step",
+				ShortcutAction.SimulationPause => "Pause or run the simulation",
+				ShortcutAction.MirrorHorizontal => "Mirror horizontally",
+				ShortcutAction.MirrorVertical => "Mirror vertically",
+				ShortcutAction.SelectAll => "Select all",
 				ShortcutAction.Copy => "Copy",
 				ShortcutAction.Cut => "Cut",
 				ShortcutAction.Paste => "Paste",
-				ShortcutAction.RedoAlternative => "Redo (Alternative)",
-				ShortcutAction.CommandPalette => "Search Parts And Commands",
-				ShortcutAction.ShortcutsHelp => "Keyboard Shortcuts",
-				ShortcutAction.TogglePartsPanel => "Show / Hide Parts Panel",
-				ShortcutAction.ToggleInspector => "Show / Hide Details Panel",
+				ShortcutAction.RedoAlternative => "Redo (second shortcut)",
+				ShortcutAction.CommandPalette => "Search parts and commands",
+				ShortcutAction.ShortcutsHelp => "Keyboard shortcuts",
+				ShortcutAction.TogglePartsPanel => "Show or hide the parts panel",
+				ShortcutAction.ToggleInspector => "Show or hide the details panel",
 				_ => action.ToString()
 			};
 

@@ -32,6 +32,7 @@ namespace DLS.Description
 			{ ChipType.DisplayLED, "LED" },
 
 			{ ChipType.Buzzer, "BUZZER" },
+			{ ChipType.Port, "PORT" },
 
 			// ---- Not really chips (but convenient to treat them as such anyway) ----
 

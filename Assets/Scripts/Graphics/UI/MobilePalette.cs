@@ -436,6 +436,7 @@ namespace DLS.Graphics
 				ChipType.DisplayLED => "a light",
 				ChipType.Rom_256x16 => "program memory",
 				ChipType.Buzzer => "makes a sound",
+				ChipType.Port => "talks to other programs",
 				ChipType.Custom => $"{Count(description.InputPins)} in, {Count(description.OutputPins)} out",
 				_ => "built-in chip"
 			};

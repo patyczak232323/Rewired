@@ -23,8 +23,7 @@ namespace DLS.Graphics
 			"SAVE CHIP",
 			"FIND CHIP",
 			"LIBRARY",
-			"PREFS",
-			"RHDL STUDIO",
+			"SETTINGS",
 			"SIM DIAGNOSTICS",
 			"EXPORT",
 			"SHORTCUTS",
@@ -36,11 +35,10 @@ namespace DLS.Graphics
 		const int FindChipButtonIndex = 2;
 		const int LibraryButtonIndex = 3;
 		const int OptionsButtonIndex = 4;
-		const int RhdlButtonIndex = 5;
-		const int DiagnosticsButtonIndex = 6;
-		const int ExportButtonIndex = 7;
-		const int ShortcutsButtonIndex = 8;
-		const int QuitButtonIndex = 9;
+		const int DiagnosticsButtonIndex = 5;
+		const int ExportButtonIndex = 6;
+		const int ShortcutsButtonIndex = 7;
+		const int QuitButtonIndex = 8;
 
 		// ---- State ----
 		static float scrollX;
@@ -103,7 +101,7 @@ namespace DLS.Graphics
 			float maxShortcutWidth = 0;
 			for (int i = 0; i < menuButtonNames.Length; i++)
 			{
-				maxLabelWidth = Mathf.Max(maxLabelWidth, Draw.CalculateTextBoundsSize(menuButtonNames[i].AsSpan(), theme.fontSize, theme.font).x);
+				maxLabelWidth = Mathf.Max(maxLabelWidth, UI.CalculateTextSize(menuButtonNames[i], theme.fontSize, theme.font).x);
 				string shortcut = GetMenuShortcutText(i);
 				if (!string.IsNullOrEmpty(shortcut))
 				{
@@ -120,7 +118,7 @@ namespace DLS.Graphics
 			{
 				for (int i = 0; i < menuButtonNames.Length; i++)
 				{
-					bool buttonEnabled = MenuButtonsAndShortcutsEnabled || i is QuitButtonIndex or OptionsButtonIndex or DiagnosticsButtonIndex or RhdlButtonIndex or ExportButtonIndex or ShortcutsButtonIndex;
+					bool buttonEnabled = MenuButtonsAndShortcutsEnabled || i is QuitButtonIndex or OptionsButtonIndex or DiagnosticsButtonIndex or ExportButtonIndex or ShortcutsButtonIndex;
 					bool pressed = UI.Button(
 						menuButtonNames[i],
 						theme,
@@ -137,7 +135,7 @@ namespace DLS.Graphics
 					string shortcut = GetMenuShortcutText(i);
 					if (!string.IsNullOrEmpty(shortcut))
 					{
-						Color shortcutCol = new(0.42f, 0.42f, 0.42f, buttonEnabled ? 1f : 0.45f);
+						Color shortcutCol = new(0.66f, 0.68f, 0.74f, buttonEnabled ? 1f : 0.6f);
 						UI.DrawText(
 							shortcut,
 							theme.font,
@@ -180,12 +178,45 @@ namespace DLS.Graphics
 				else if (i == FindChipButtonIndex) OpenSearchMenu();
 				else if (i == LibraryButtonIndex) OpenLibraryMenu();
 				else if (i == OptionsButtonIndex) OpenPreferencesMenu();
-				else if (i == RhdlButtonIndex) OpenRhdlStudio();
 				else if (i == DiagnosticsButtonIndex) OpenDiagnosticsMenu();
 				else if (i == ExportButtonIndex) ExportMenu.Open(Project.ActiveProject.ActiveDevChipName);
 				else if (i == ShortcutsButtonIndex) UIDrawer.SetActiveMenu(UIDrawer.MenuType.ShortcutsHelp);
 				else if (i == QuitButtonIndex) ExitToMainMenu();
 			}
+		}
+
+		static string speedNow = string.Empty;
+		static float speedNowTime = -1;
+
+		// At the right end of the bar: whether the simulation runs and how fast. Clicking it opens
+		// the preferences, where the speed is set. Returns its left edge.
+		static float DrawSimulationStatus(Project project, bool inOtherMenu)
+		{
+			if (speedNowTime < 0 || Time.unscaledTime - speedNowTime > 0.5f || Time.unscaledTime < speedNowTime)
+			{
+				speedNow = SimulationSpeed.FormatHz(SimulationSpeed.ClockHz(project.simAvgTicksPerSec, project.stepsPerClockTransition));
+				speedNowTime = Time.unscaledTime;
+			}
+
+			string target = SimulationSpeed.FormatTarget(project.targetTicksPerSecond, project.stepsPerClockTransition);
+			string text = project.simPaused ? "PAUSED" : $"{speedNow} Hz";
+			string detail = project.simPaused ? string.Empty : $"of {target}";
+			Color col = project.simPaused ? RewiredUI.PausedText : RewiredUI.RunningText;
+
+			const float scale = 0.56f;
+			const float detailScale = 0.46f;
+			// Room for a few more digits, so the bar does not move with every reading.
+			float width = Mathf.Max(13, 3.4f + DesktopTheme.TextWidth(text, scale, true) + (detail.Length > 0 ? 0.7f + DesktopTheme.TextWidth(detail, detailScale) : 0));
+			Vector2 topLeft = new(UI.Width - 0.4f - width, barHeight - padY);
+			if (DesktopTheme.Button(string.Empty, DesktopTheme.Quiet, topLeft, new Vector2(width, buttonHeight), !inOtherMenu)) OpenPreferencesMenu();
+			Bounds2D bounds = UI.PrevBounds;
+
+			UI.DrawCircle(bounds.CentreLeft + Vector2.right * 1.2f, 0.32f, col);
+			DesktopTheme.Text(text, bounds.CentreLeft + Vector2.right * 2.2f, scale, Color.white, Anchor.TextCentreLeft, true);
+			if (detail.Length > 0) DesktopTheme.Text(detail, bounds.CentreRight + Vector2.left * 0.9f, detailScale, RewiredUI.DimText, Anchor.TextCentreRight);
+			UI.OverridePreviousBounds(bounds);
+			if (!inOtherMenu) DesktopTheme.Hint("Clock speed now, of the speed set", KeyboardShortcuts.GetBindingDisplayString(ShortcutAction.Preferences));
+			return topLeft.x;
 		}
 
 		static string GetMenuShortcutText(int buttonIndex)
@@ -229,7 +260,7 @@ namespace DLS.Graphics
 			const float labelScale = 0.42f;
 			DesktopTheme.Text(label, new Vector2(1f, barHeight / 2), labelScale, RewiredUI.DimText, Anchor.TextCentreLeft, true);
 			float chipsLeft = 1f + DesktopTheme.TextWidth(label, labelScale, true) + 0.8f;
-			float statusLeft = UI.Width - buttonSpacing;
+			float statusLeft = DrawSimulationStatus(project, inOtherMenu) - buttonSpacing;
 			ButtonTheme buttonTheme = ChipTheme;
 
 			using (UI.CreateMaskScopeMinMax(new Vector2(chipsLeft, 0), new Vector2(statusLeft, barHeight)))
@@ -694,7 +725,6 @@ namespace DLS.Graphics
 		static void OpenSearchMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Search);
 		static void OpenLibraryMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.ChipLibrary);
 		static void OpenPreferencesMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Preferences);
-		static void OpenRhdlStudio() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RhdlStudio);
 		static void OpenDiagnosticsMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.SimulationDiagnostics);
 
 		public static void CreateNewChip()

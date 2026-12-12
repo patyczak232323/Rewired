@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.SaveSystem;
 using DLS.Simulation;
 using NUnit.Framework;
@@ -12,51 +11,6 @@ namespace DLS.Tests
 {
 	public class TruthTableTests
 	{
-		const string HalfAdderSource = @"
-chip HalfAdder
-    in A, B
-    out SUM, CARRY
-
-    SUM = A xor B
-    CARRY = A and B
-";
-
-		// Same pins as HalfAdder, but CARRY is wrong.
-		const string BrokenHalfAdderSource = @"
-chip HalfAdder
-    in A, B
-    out SUM, CARRY
-
-    SUM = A xor B
-    CARRY = A or B
-";
-
-		const string RenamedPinsSource = @"
-chip HalfAdder
-    in X, B
-    out SUM, CARRY
-
-    SUM = X xor B
-    CARRY = X and B
-";
-
-		const string Add8Source = @"
-chip Add8
-    in A: 8, B: 8
-    out Y: 8
-
-    Y = A + B
-";
-
-		const string LatchSource = @"
-chip Latch
-    in S_N, R_N
-    out Q, QN
-
-    Q = NAND(S_N, QN)
-    QN = NAND(R_N, Q)
-";
-
 		ChipLibrary library;
 		string projectName;
 
@@ -78,7 +32,7 @@ chip Latch
 		[Test]
 		public void HalfAdderTableListsEveryRowInCountingOrder()
 		{
-			TruthTable table = TruthTableGenerator.Generate(Compile(HalfAdderSource), library);
+			TruthTable table = TruthTableGenerator.Generate(Load("TableHalfAdder"), library);
 
 			Assert.IsTrue(table.Supported, table.UnsupportedReason);
 			Assert.IsFalse(table.Sampled);
@@ -98,7 +52,7 @@ chip Latch
 		[Test]
 		public void WideChipIsSampledDeterministically()
 		{
-			ChipDescription add8 = Compile(Add8Source);
+			ChipDescription add8 = Load("Add8");
 			TruthTable first = TruthTableGenerator.Generate(add8, library);
 			TruthTable second = TruthTableGenerator.Generate(add8, library);
 
@@ -122,7 +76,7 @@ chip Latch
 		{
 			// Truth tables of pure chips are computed by native code; every row, including
 			// the tri-state flag bits, must equal stepping the gates themselves.
-			ChipDescription add8 = Compile(Add8Source);
+			ChipDescription add8 = Load("Add8");
 			TruthTable table = TruthTableGenerator.Generate(add8, library);
 			Assert.IsTrue(table.Supported, table.UnsupportedReason);
 
@@ -141,7 +95,7 @@ chip Latch
 		[Test]
 		public void StatefulChipHasNoTruthTable()
 		{
-			TruthTable table = TruthTableGenerator.Generate(Compile(LatchSource), library);
+			TruthTable table = TruthTableGenerator.Generate(Load("Latch"), library);
 			Assert.IsFalse(table.Supported);
 			Assert.IsNotEmpty(table.UnsupportedReason);
 		}
@@ -149,14 +103,14 @@ chip Latch
 		[Test]
 		public void RecordedTestPassesUntilTheLogicChanges()
 		{
-			ChipDescription original = Compile(HalfAdderSource);
+			ChipDescription original = Load("TableHalfAdder");
 			ChipTestSuite suite = TruthTableGenerator.RecordTests(TruthTableGenerator.Generate(original, library), "HalfAdder");
 
 			ChipTestRunResult pass = TruthTableGenerator.RunTests(suite, original, library);
 			Assert.IsTrue(pass.Passed, pass.UnsupportedReason);
 			Assert.AreEqual(4, pass.PassedVectors);
 
-			ChipDescription broken = Compile(BrokenHalfAdderSource);
+			ChipDescription broken = Load("TableHalfAdderBroken");
 			ChipTestRunResult fail = TruthTableGenerator.RunTests(suite, broken, library);
 			Assert.IsTrue(fail.Supported);
 			Assert.IsFalse(fail.Passed);
@@ -168,8 +122,8 @@ chip Latch
 		[Test]
 		public void RecordedTestRefusesToRunAfterPinsChange()
 		{
-			ChipTestSuite suite = TruthTableGenerator.RecordTests(TruthTableGenerator.Generate(Compile(HalfAdderSource), library), "HalfAdder");
-			ChipTestRunResult result = TruthTableGenerator.RunTests(suite, Compile(RenamedPinsSource), library);
+			ChipTestSuite suite = TruthTableGenerator.RecordTests(TruthTableGenerator.Generate(Load("TableHalfAdder"), library), "HalfAdder");
+			ChipTestRunResult result = TruthTableGenerator.RunTests(suite, Load("TableHalfAdderRenamedPins"), library);
 
 			Assert.IsFalse(result.Supported);
 			StringAssert.Contains("pins changed", result.UnsupportedReason);
@@ -179,7 +133,7 @@ chip Latch
 		public void TestsSurviveSaveRenameAndDelete()
 		{
 			projectName = "RewiredTruthTableTest_" + Guid.NewGuid().ToString("N");
-			ChipDescription chip = Compile(HalfAdderSource);
+			ChipDescription chip = Load("TableHalfAdder");
 			ChipTestSuite suite = TruthTableGenerator.RecordTests(TruthTableGenerator.Generate(chip, library), "HalfAdder");
 
 			Assert.IsNull(Loader.LoadChipTests(projectName, "HalfAdder"), "no tests before saving");
@@ -197,13 +151,6 @@ chip Latch
 			Assert.IsNull(Loader.LoadChipTests(projectName, "Adder1"), "tests survived delete");
 		}
 
-		ChipDescription Compile(string source)
-		{
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, "RHDL failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
+		ChipDescription Load(string fileName) => SavedChips.Load(fileName, library);
 	}
 }

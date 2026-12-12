@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using DLS.Tests;
 using Newtonsoft.Json;
@@ -27,7 +26,6 @@ namespace DLS.Benchmarks
 		static string HarnessDirectory => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
 		static string BaselinePath => Path.Combine(HarnessDirectory, "benchmark-baseline.json");
 		static string ResultsPath => Path.Combine(HarnessDirectory, "benchmark-results.json");
-		static string ExamplesRoot => TestPaths.Examples;
 
 		// Allowed growth of a work counter over its baseline before the benchmark fails.
 		const double WorkTolerance = 1.25;
@@ -83,9 +81,9 @@ namespace DLS.Benchmarks
 		[Test]
 		public void Cpu4CounterProgram()
 		{
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "Basics", "04_DFF.rhdl")));
-			Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "Basics", "05_REG4.rhdl")));
-			ChipDescription cpu = Compile(File.ReadAllText(Path.Combine(ExamplesRoot, "CPU4", "00_CPU4.rhdl")));
+			Load("DffBit");
+			Load("Reg4");
+			ChipDescription cpu = Load("Cpu4");
 
 			// LDI 0; loop: INC; OUT; JMP loop. OUT_PORT counts up forever.
 			uint[] rom = new uint[256];
@@ -121,10 +119,9 @@ namespace DLS.Benchmarks
 		// The example projects as Rewired ships them, on the three ways a platform can run them:
 		// LUT only (no run-time code: IL2CPP builds before the interpreter existed), the gate
 		// program interpreter (IL2CPP builds now: Android, WebGL) and generated code (desktop).
-		[TestCase("Snake", 12000)]
-		[TestCase("CPU8", 600)]
-		[TestCase("Core8", 12000)]
-		[TestCase("PIX8", 6000)]
+		[TestCase("Basics", 12000)]
+		[TestCase("Clock", 12000)]
+		[TestCase("Computer", 6000)]
 		public void BundledProject(string project, int steps)
 		{
 			string folder = Path.Combine(UnityEngine.Application.dataPath, "Resources", "BundledProjects", project);
@@ -140,12 +137,6 @@ namespace DLS.Benchmarks
 				{
 					ChipDescription[] chips = Directory.GetFiles(Path.Combine(folder, "Chips"), "*.json").OrderBy(f => f)
 						.Select(f => Serializer.DeserializeChipDescription(File.ReadAllText(f))).ToArray();
-					// CPU8's program ends in a jump to itself after some 40 steps, and measuring a
-					// processor that does nothing says little: make it start over.
-					foreach (SubChipDescription rom in chips.SelectMany(c => c.SubChips))
-					{
-						if (rom.InternalData?.Length > 11 && rom.InternalData[11] == 0xD80B) rom.InternalData[11] = 0xD800;
-					}
 					ChipLibrary projectLibrary = TestLibrary.Create(chips);
 					ChipDescription root = chips.Single(c => c.Name == startChip);
 					TestCircuit c = new(root, projectLibrary, mode == "LUT only" ? EnginePaths.Force(EnginePath.FullLut) : null);
@@ -173,22 +164,8 @@ namespace DLS.Benchmarks
 		[Test]
 		public void AluRandomInputs()
 		{
-			Compile(@"
-chip Alu8
-    in A: 8, B: 8, OP0, OP1
-    out Y: 8, EQ, LT
-
-    Y = if OP1 then (if OP0 then A - B else A + B) else if OP0 then A xor B else A and B
-    EQ = A == B
-    LT = A < B
-");
-			ChipDescription harness = Compile(@"
-chip Alu8Harness
-    in A: 8, B: 8, OP0, OP1
-    out Y: 8, EQ, LT
-
-    Y, EQ, LT = Alu8(A, B, OP0, OP1)
-");
+			Load("Alu8");
+			ChipDescription harness = Load("Alu8Harness");
 
 			foreach (EnginePath path in new[] { EnginePath.Reference, EnginePath.NativeJit })
 			{
@@ -250,12 +227,6 @@ chip Alu8Harness
 			}
 		}
 
-		ChipDescription Compile(string source)
-		{
-			RhdlCompileResult result = RhdlCompiler.Compile(source, library);
-			Assert.IsTrue(result.Success, "RHDL failed to compile:\n" + string.Join("\n", result.Diagnostics.Select(d => d.ToString())));
-			library.NotifyChipSaved(result.Description, false);
-			return result.Description;
-		}
+		ChipDescription Load(string fileName) => SavedChips.Load(fileName, library);
 	}
 }

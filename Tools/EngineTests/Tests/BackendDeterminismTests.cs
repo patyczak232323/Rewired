@@ -22,9 +22,8 @@ namespace DLS.Tests
 			RewiredEngine.Reset();
 		}
 
-		[TestCase("Snake", 4000)]
-		[TestCase("CPU8", 2000)]
-		[TestCase("PIX8", 2000)]
+		[TestCase("Computer", 6000)]
+		[TestCase("Clock", 3000)]
 		public void InterpreterAndJitGiveTheSameRun(string project, int steps)
 		{
 			ulong[] jit = Run(project, steps, false);

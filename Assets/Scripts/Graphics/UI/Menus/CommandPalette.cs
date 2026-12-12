@@ -221,10 +221,9 @@ namespace DLS.Graphics
 			AddCommand(DesktopLayout.PartsPanelOpen ? "Hide the parts panel" : "Show the parts panel", ShortcutAction.TogglePartsPanel, DesktopLayout.TogglePartsPanel, canEdit);
 			AddCommand(DesktopLayout.InspectorOpen ? "Hide the details panel" : "Show the details panel", ShortcutAction.ToggleInspector, DesktopLayout.ToggleInspector, true);
 			AddCommand("Chip library", ShortcutAction.ChipLibrary, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.ChipLibrary), canEdit);
-			AddCommandWithDetail("RHDL Studio: describe a chip in words", null, null, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RhdlStudio), true);
 			AddCommandWithDetail("Simulation diagnostics", null, null, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.SimulationDiagnostics), true);
 			AddCommandWithDetail("Export this chip", null, null, () => ExportMenu.Open(project.ActiveDevChipName), true);
-			AddCommand("Preferences", ShortcutAction.Preferences, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Preferences), true);
+			AddCommand("Settings", ShortcutAction.Preferences, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.Preferences), true);
 			AddCommand("Keyboard shortcuts", ShortcutAction.ShortcutsHelp, () => UIDrawer.SetActiveMenu(UIDrawer.MenuType.ShortcutsHelp), true);
 			AddCommand("Back to the main menu", ShortcutAction.QuitToMainMenu, BottomBarUI.ExitToMainMenu, true);
 
@@ -267,6 +266,7 @@ namespace DLS.Graphics
 
 			void AddCommandWithDetail(string label, ShortcutAction? shortcut, string detail, Action run, bool enabled)
 			{
+				label = Language.Translate(label); // so that it is found by its name in either language
 				int score = SearchRanking.Score(label, query);
 				if (score == SearchRanking.NoMatch) return;
 				if (shortcut.HasValue)

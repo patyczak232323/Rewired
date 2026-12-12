@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Builds Rewired's engine code (Description, Simulation, RHDL, export, save system)
+    Builds Rewired's engine code (Description, Simulation, export, save system)
     without Unity, against the small stubs in Stubs/, and runs the EditMode tests plus
     the engine benchmarks with plain NUnit. See README.md.
   -->
@@ -26,8 +26,8 @@
     <Compile Include="Benchmarks/*.cs" />
     <Compile Include="$(Src)/Description/**/*.cs" Exclude="$(Src)/Description/Serialization/Newtonsoft/**" />
     <Compile Include="$(Src)/Simulation/*.cs" />
-    <Compile Include="$(Src)/RHDL/**/*.cs" />
     <Compile Include="$(Src)/Export/VerilogExporter.cs" />
+    <Compile Include="$(Src)/Game/Main/PolishText.cs" />
     <Compile Include="$(Src)/Game/Project/ChipLibrary.cs" />
     <Compile Include="$(Src)/Game/Project/BuiltinChipCreator.cs" />
     <Compile Include="$(Src)/Game/Project/BuiltinCollectionCreator.cs" />

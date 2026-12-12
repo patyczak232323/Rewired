@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
+using DLS.Description;
 using DLS.Game;
 using Seb.Helpers;
 using Seb.Types;
@@ -104,6 +106,7 @@ namespace DLS.Graphics
 				int copyPasteButtonIndex = MenuHelper.DrawButtonPair("COPY ALL", "PASTE ALL", buttonTopleft, sidePanelSize.x, false);
 				buttonTopleft = UI.PrevBounds.BottomLeft + Vector2.down * buttonSpacing;
 				bool clearAll = UI.Button("CLEAR ALL", MenuHelper.Theme.ButtonTheme, buttonTopleft, new Vector2(sidePanelSize.x, 0), true, false, true, Anchor.TopLeft);
+				if (!MobileUI.IsActive) DrawProgramFile(UI.PrevBounds.BottomLeft + Vector2.down * (buttonSpacing * 2f), sidePanelSize.x);
 				buttonTopleft = UI.PrevBounds.BottomLeft + Vector2.down * (buttonSpacing * 2f);
 				MenuHelper.CancelConfirmResult result = MenuHelper.DrawCancelConfirmButtons(buttonTopleft, sidePanelSize.x, false, false);
 
@@ -130,6 +133,84 @@ namespace DLS.Graphics
 					dataDisplayMode = modeNew;
 				}
 			}
+		}
+
+		// ---- Contents from a file ----
+
+		static readonly UIHandle ID_StartWord = new("ROM_FileStartWord");
+		static string[] fileNames; // NONE, then the files in the project's Programs folder
+		static int fileIndex;
+		static string fileError;
+		static float nextFileListTime;
+
+		static string ChosenFile => fileIndex > 0 && fileIndex < fileNames.Length ? fileNames[fileIndex] : null;
+		static int StartWord => int.TryParse(UI.GetInputFieldState(ID_StartWord).text, out int start) ? start : 0;
+
+		static void DrawProgramFile(Vector2 topLeft, float width)
+		{
+			const float spacing = 0.6f;
+			ProgramFiles files = Project.ActiveProject.programFiles;
+			if (Time.unscaledTime > nextFileListTime) ListFiles(ChosenFile);
+
+			Bounds2D header = RewiredUI.DrawSectionHeader("PROGRAM FILE", topLeft, width);
+			float y = header.Bottom - spacing;
+			WheelSelectorTheme wheel = MenuHelper.Theme.OptionsWheel;
+			wheel.buttonTheme.fontSize *= 0.8f;
+			Vector2 rowSize = new(width, DrawSettings.ButtonHeight);
+			int indexNew = UI.WheelSelector(fileIndex, fileNames, new Vector2(topLeft.x, y), rowSize, wheel, Anchor.TopLeft);
+			y -= rowSize.y + spacing;
+
+			InputFieldTheme inputTheme = MenuHelper.Theme.ChipNameInputField;
+			inputTheme.fontSize = MenuHelper.Theme.FontSizeRegular;
+			int startOld = StartWord;
+			DesktopTheme.Text("First word", new Vector2(topLeft.x, y - rowSize.y / 2), 0.6f, RewiredUI.SecondaryText);
+			UI.InputField(ID_StartWord, inputTheme, new Vector2(topLeft.x + width, y), new Vector2(8, rowSize.y), "0", Anchor.TopRight, 1, ValidateStartWord);
+			y -= rowSize.y + spacing;
+
+			if (UI.Button("OPEN FOLDER", MenuHelper.Theme.ButtonTheme, new Vector2(topLeft.x, y), rowSize, true, false, false, Anchor.TopLeft)) files.OpenFolder();
+			y -= rowSize.y;
+
+			string note = fileError ?? (fileNames.Length == 1 ? "Put .hex or .bin files in the folder." : ChosenFile == null ? null : "Changes to the file show up by themselves.");
+			if (note != null)
+			{
+				foreach (string line in DesktopTheme.Wrap(note, width, 0.46f))
+				{
+					y -= 1.4f;
+					DesktopTheme.Text(line, new Vector2(topLeft.x, y), 0.46f, fileError != null ? RewiredUI.Gold : RewiredUI.DimText);
+				}
+
+				y -= 0.6f;
+			}
+
+			UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, topLeft.y - y)));
+
+			if (indexNew == fileIndex && startOld == StartWord) return;
+			fileIndex = indexNew;
+			ShowFileContents();
+		}
+
+		static bool ValidateStartWord(string text) => text.Length <= 5 && (text.Length == 0 || int.TryParse(text, out int value) && value >= 0);
+
+		static void ListFiles(string chosen)
+		{
+			nextFileListTime = Time.unscaledTime + 1;
+			List<string> names = new() { "NONE" };
+			names.AddRange(Project.ActiveProject.programFiles.ListFiles());
+			// A file that is gone stays chosen, so that nothing is lost by looking.
+			if (chosen != null && !names.Contains(chosen)) names.Add(chosen);
+			fileNames = names.ToArray();
+			fileIndex = chosen == null ? 0 : Array.IndexOf(fileNames, chosen);
+		}
+
+		static void ShowFileContents()
+		{
+			fileError = null;
+			if (ChosenFile == null) return;
+			uint[] words = Project.ActiveProject.programFiles.Read(ChosenFile, out fileError);
+			if (words == null) return;
+
+			uint[] contents = ProgramFile.Slice(words, StartWord, RowCount);
+			for (int i = 0; i < RowCount; i++) UI.GetInputFieldState(IDS_inputRow[i]).SetText(UIntToDisplayString(contents[i], dataDisplayMode, ActiveRomDataBitCount), false);
 		}
 
 		static void OnFieldLostFocus(int rowIndex)
@@ -308,6 +389,8 @@ namespace DLS.Graphics
 				romChip.InternalData[i] = newValue;
 			}
 
+			romChip.RomFile = ChosenFile;
+			romChip.RomFileStart = ChosenFile == null ? 0 : StartWord;
 			Project.ActiveProject.NotifyRomContentsEdited(romChip);
 		}
 
@@ -360,6 +443,10 @@ namespace DLS.Graphics
 
 			ID_DataDisplayMode = new UIHandle("ROM_DataDisplayMode", romChip.ID);
 			ID_scrollbar = new UIHandle("ROM_EditScrollbar", romChip.ID);
+
+			fileError = null;
+			UI.GetInputFieldState(ID_StartWord).SetText(romChip.RomFileStart.ToString(), false);
+			ListFiles(string.IsNullOrEmpty(romChip.RomFile) ? null : romChip.RomFile);
 
 			allDisplayModes = (DataDisplayMode[])Enum.GetValues(typeof(DataDisplayMode));
 			focusedRowIndex = 0;

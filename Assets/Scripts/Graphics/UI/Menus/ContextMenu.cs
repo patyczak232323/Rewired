@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
-using DLS.RHDL;
 using DLS.Simulation;
 using Seb.Helpers;
 using Seb.Types;
@@ -34,7 +33,6 @@ namespace DLS.Graphics
 
 		static readonly MenuEntry deleteEntry = new(Format("DELETE"), Delete, CanDelete);
 		static readonly MenuEntry openChipEntry = new(Format("OPEN"), OpenChip, CanOpenChip);
-		static readonly MenuEntry openRhdlSourceEntry = new(Format("OPEN SOURCE"), OpenRhdlSource, CanOpenRhdlSource);
 		static readonly MenuEntry labelChipEntry = new(Format("LABEL"), OpenChipLabelPopup, CanLabelChip);
 		static readonly MenuEntry truthTableEntry = new(Format("TRUTH TABLE"), OpenTruthTable, IsCustomChip);
 		static readonly MenuEntry exportEntry = new(Format("EXPORT"), OpenExport, IsCustomChip);
@@ -47,7 +45,6 @@ namespace DLS.Graphics
 		{
 			new(Format("VIEW"), EnterViewMode, CanEnterViewMode),
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry,
 			labelChipEntry,
@@ -85,6 +82,15 @@ namespace DLS.Graphics
 		static readonly MenuEntry[] entries_builtinRomSubchip =
 		{
 			new(Format("EDIT"), OpenRomEditMenu, CanEditCurrentChip),
+			labelChipEntry,
+			mirrorHorizontalEntry,
+			mirrorVerticalEntry,
+			deleteEntry
+		};
+
+		static readonly MenuEntry[] entries_builtinPortChip =
+		{
+			new(Format("EDIT"), OpenPortEditMenu, CanEditCurrentChip),
 			labelChipEntry,
 			mirrorHorizontalEntry,
 			mirrorVerticalEntry,
@@ -130,7 +136,6 @@ namespace DLS.Graphics
 		static readonly MenuEntry[] entries_bottomBarChip =
 		{
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry,
 			new(Format("UN-STAR"), UnstarBottomBarEntry, () => true)
@@ -139,7 +144,6 @@ namespace DLS.Graphics
 		static readonly MenuEntry[] entries_collectionPopupChip =
 		{
 			openChipEntry,
-			openRhdlSourceEntry,
 			truthTableEntry,
 			exportEntry
 		};
@@ -230,6 +234,7 @@ namespace DLS.Graphics
 						headerName = ChipTypeHelper.IsBusType(subChip.ChipType) ? "BUS" : subChip.Description.Name;
 						if (subChip.ChipType is ChipType.Key) activeContextMenuEntries = entries_builtinKeySubchip;
 						else if (ChipTypeHelper.IsRomType(subChip.ChipType)) activeContextMenuEntries = entries_builtinRomSubchip;
+						else if (subChip.ChipType is ChipType.Port) activeContextMenuEntries = entries_builtinPortChip;
 						else if (subChip.ChipType is ChipType.Pulse) activeContextMenuEntries = entries_builtinPulseChip;
 						else if (ChipTypeHelper.IsBusType(subChip.ChipType)) activeContextMenuEntries = entries_builtinBus;
 						else if (subChip.ChipType == ChipType.DisplayLED) activeContextMenuEntries = entries_builtinLED;
@@ -346,10 +351,10 @@ namespace DLS.Graphics
 			headerTheme.textCols.inactive = Color.white;
 
 			// Wide enough for the longest entry; padding alone does not cover names past the pad length.
-			float menuWidth = Draw.CalculateTextBoundsSize(contextMenuHeader, theme.fontSize, theme.font).x + 1;
+			float menuWidth = UI.CalculateTextSize(contextMenuHeader, theme.fontSize, theme.font).x + 1;
 			foreach (MenuEntry entry in menuEntries)
 			{
-				menuWidth = Mathf.Max(menuWidth, Draw.CalculateTextBoundsSize(entry.Text, theme.fontSize, theme.font).x + 1);
+				menuWidth = Mathf.Max(menuWidth, UI.CalculateTextSize(entry.Text, theme.fontSize, theme.font).x + 1);
 			}
 
 			Draw.ID panelID = UI.ReservePanel();
@@ -419,16 +424,9 @@ namespace DLS.Graphics
 
 				Bounds2D bounds = UI.GetCurrentBoundsScope();
 				Vector2 menuSize = new(menuWidth, bounds.Height);
-				if (mobile)
-				{
-					// A card in the app's own style instead of the desktop's white outline.
-					UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.3f, RewiredUI.SurfaceRaised);
-					RewiredUI.DrawFrame(Bounds2D.CreateFromCentreAndSize(bounds.Centre, menuSize + Vector2.one * 0.3f));
-				}
-				else
-				{
-					UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.5f, ColHelper.MakeCol(0.91f));
-				}
+				// A card in the app's own style.
+				UI.ModifyPanel(panelID, bounds.Centre, menuSize + Vector2.one * 0.3f, RewiredUI.SurfaceRaised);
+				RewiredUI.DrawFrame(Bounds2D.CreateFromCentreAndSize(bounds.Centre, menuSize + Vector2.one * 0.3f));
 			}
 
 			wasMouseOverMenu = UI.MouseInsideBounds(UI.PrevBounds);
@@ -593,6 +591,7 @@ namespace DLS.Graphics
 
 		static void OpenRomEditMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.RomEdit);
 
+		static void OpenPortEditMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.PortEdit);
 		static void OpenPulseEditMenu() => UIDrawer.SetActiveMenu(UIDrawer.MenuType.PulseEdit);
 
 		static bool CanEditCurrentChip() => Project.ActiveProject.CanEditViewedChip;
@@ -633,21 +632,6 @@ namespace DLS.Graphics
 		static void OpenTruthTable() => TruthTableMenu.Open(interactionContextName);
 		static void OpenExport() => ExportMenu.Open(interactionContextName);
 		static void OpenBreakpoint() => BreakpointMenu.Open(interactionContext as PinInstance);
-
-		static bool CanOpenRhdlSource()
-		{
-			Project project = Project.ActiveProject;
-			return project != null &&
-			       IsCustomChip() &&
-			       RhdlSourceStore.HasChipSource(project.description.ProjectName, interactionContextName);
-		}
-
-		static void OpenRhdlSource()
-		{
-			string chipName = interactionContextName;
-			CloseContextMenu();
-			RhdlStudioMenu.OpenSource(chipName);
-		}
 
 		public static void Reset()
 		{

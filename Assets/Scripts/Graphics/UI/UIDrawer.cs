@@ -14,12 +14,12 @@ namespace DLS.Graphics
 			ChipCustomization,
 			Preferences,
 			SimulationDiagnostics,
-			RhdlStudio,
 			PinRename,
 			MainMenu,
 			RebindKeyChip,
 			RomEdit,
 			PulseEdit,
+			PortEdit,
 			UnsavedChanges,
 			Search,
 			ChipLabelPopup,
@@ -40,6 +40,10 @@ namespace DLS.Graphics
 			NotifyIfActiveMenuChanged();
 			ExportMenu.Update();
 
+			// Tab and Enter work in menus; in the editor, and where those keys mean something else, they do not.
+			bool usesKeysItself = ActiveMenu is MenuType.RomEdit or MenuType.CommandPalette or MenuType.Search || MainMenu.IsCapturingShortcut;
+			bool navigate = !MobileUI.IsActive && InInputBlockingMenu() && !usesKeysItself;
+			UI.UpdateKeyboardNavigation(navigate, ActiveMenu is not MenuType.SimulationDiagnostics);
 			UI.TouchScrolling = MobileUI.IsActive;
 			if (MobileUI.IsActive)
 			{
@@ -76,7 +80,7 @@ namespace DLS.Graphics
 			MenuType menuToDraw = ActiveMenu; // cache state in case it changes while drawing/updating the menus
 
 			// The editor's bars and side panels; full-screen tools cover them.
-			bool drawEditorChrome = menuToDraw is not MenuType.ChipCustomization and not MenuType.SimulationDiagnostics and not MenuType.RhdlStudio;
+			bool drawEditorChrome = menuToDraw is not MenuType.ChipCustomization and not MenuType.SimulationDiagnostics;
 			if (drawEditorChrome)
 			{
 				DesktopPartsPanel.Draw(project);
@@ -96,7 +100,6 @@ namespace DLS.Graphics
 			else if (menuToDraw == MenuType.ChipCustomization) ChipCustomizationMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Preferences) PreferencesMenu.DrawMenu(project);
 			else if (menuToDraw == MenuType.SimulationDiagnostics) SimulationDiagnosticsMenu.DrawMenu();
-			else if (menuToDraw == MenuType.RhdlStudio) RhdlStudioMenu.DrawMenu();
 			else if (menuToDraw == MenuType.PinRename) PinEditMenu.DrawMenu();
 			else if (menuToDraw == MenuType.RebindKeyChip) RebindKeyChipMenu.DrawMenu();
 			else if (menuToDraw == MenuType.RomEdit) RomEditMenu.DrawMenu();
@@ -104,6 +107,7 @@ namespace DLS.Graphics
 			else if (menuToDraw == MenuType.Search) SearchPopup.DrawMenu();
 			else if (menuToDraw == MenuType.ChipLabelPopup) ChipLabelMenu.DrawMenu();
 			else if (menuToDraw == MenuType.PulseEdit) PulseEditMenu.DrawMenu();
+			else if (menuToDraw == MenuType.PortEdit) PortEditMenu.DrawMenu();
 			else if (menuToDraw == MenuType.TruthTable) TruthTableMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Export) ExportMenu.DrawMenu();
 			else if (menuToDraw == MenuType.Breakpoint) BreakpointMenu.DrawMenu();
@@ -144,7 +148,6 @@ namespace DLS.Graphics
 				else if (ActiveMenu == MenuType.PinRename) PinEditMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Preferences) PreferencesMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.SimulationDiagnostics) SimulationDiagnosticsMenu.OnMenuOpened();
-				else if (ActiveMenu == MenuType.RhdlStudio) RhdlStudioMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.MainMenu)
 				{
 					MainMenu.OnMenuOpened();
@@ -155,6 +158,7 @@ namespace DLS.Graphics
 				else if (ActiveMenu == MenuType.Search) SearchPopup.OnMenuOpened();
 				else if (ActiveMenu == MenuType.ChipLabelPopup) ChipLabelMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.PulseEdit) PulseEditMenu.OnMenuOpened();
+				else if (ActiveMenu == MenuType.PortEdit) PortEditMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.TruthTable) TruthTableMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Export) ExportMenu.OnMenuOpened();
 				else if (ActiveMenu == MenuType.Breakpoint) BreakpointMenu.OnMenuOpened();

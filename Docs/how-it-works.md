@@ -70,19 +70,9 @@ On the desktop and Android the simulation runs on its own thread and paces itsel
 
 The speed is set in Preferences as one **clock speed in Hz**, or **MAX** for no limit. Projects keep storing it the way Digital Logic Sim does, as steps per second plus steps per clock tick (the clock changes level every that many steps), and the Hz value is converted with the project's steps per clock tick. Every step settles the whole circuit, so steps between clock edges do no work and only the clock speed decides how fast a circuit runs. Steps per clock tick is no longer shown; it stays as saved because PULSE chips count their length in steps. MAX is stored as the largest step rate, so older versions open such a project as "as fast as possible" as well.
 
-There is one clock speed for all projects, kept in the app settings (2 Hz to start with). In Preferences, **Clock speed for** says whether the project follows it (**All Projects**) or has a speed of its own (**This Project**). The examples have their own: Snake is a game and runs at 4000 Hz, CPU8 and Core8 at 10 Hz. A project saved by an older version keeps its own speed when it differs from the shared one, so updating never changes how fast a project runs. The project file still stores the step rate it runs at, so older versions open it at the same speed.
+There is one clock speed for all projects, kept in the app settings (2 Hz to start with). In Preferences, **Clock speed for** says whether the project follows it (**All Projects**) or has a speed of its own (**This Project**). The examples have their own: the Computer runs at 4000 steps a second, the Clock at 2 (it ticks once a second) and Basics at 4. A project saved by an older version keeps its own speed when it differs from the shared one, so updating never changes how fast a project runs. The project file still stores the step rate it runs at, so older versions open it at the same speed.
 
 The main thread reads the keyboard once a frame and publishes the held keys as an **immutable snapshot**. The simulation thread asks about every KEY chip on every step and only reads that reference, so the two threads never wait on a lock for it.
-
-## The RHDL compiler
-
-`RhdlCompiler` parses the source, elaborates it into a netlist of bits (`RhdlElaborator`), turns that into an ordinary chip, and draws it with a layered (Sugiyama) layout (`RhdlLayout`): columns by longest path with feedback wires reversed, crossings reduced by barycentre ordering, vertical positions by isotonic regression, and a track for every vertical wire segment. The layout was most of the compile time; three quadratic steps are now near-linear with exactly the same output:
-
-- crossings between two columns are counted as inversions with a merge sort instead of comparing every pair of wires;
-- the "this wire must use a track left of that one" constraints are found through 0.001-wide height buckets instead of comparing every pair of wire heights, keeping the order the constraints are added in;
-- parts without inputs and latch pairs are found from precomputed sets instead of rescanning every wire for every part.
-
-The output was compared byte for byte on all 708 chips the tests compile, before and after.
 
 ## Measured speed
 
@@ -94,11 +84,9 @@ The engine tests in `Tools/EngineTests` include benchmarks of the bundled projec
 | CPU8 | 710 steps/s | 6,570 steps/s (9.3×) | 11,100 steps/s |
 | Core8 | 61,300 steps/s | 174,500 steps/s (2.8×) | 138,200 steps/s |
 
-Compiling the PIX6 processor (1565 gates) from RHDL went from about 690 ms to about 200 ms.
-
 ## Tests
 
-`Tools/EngineTests` builds the engine, RHDL and the save system with plain .NET (stand-ins for the few Unity types are in `Stubs/`) and runs 187 NUnit tests in about half a minute, without starting Unity:
+`Tools/EngineTests` builds the engine and the save system with plain .NET (stand-ins for the few Unity types are in `Stubs/`) and runs 187 NUnit tests in about half a minute, without starting Unity:
 
 ```bash
 dotnet test Tools/EngineTests --filter "Category!=Benchmark"                                # tests
@@ -106,5 +94,5 @@ REWIRED_FORCE_INTERPRETER=1 dotnet test Tools/EngineTests --filter "Category!=Be
 dotnet test Tools/EngineTests --filter "Category=Benchmark"                                 # benchmarks
 ```
 
-The tests live outside `Assets/`, so Unity never imports them and the app builds are unaffected. The RHDL sources the example projects were built from are in `Tools/EngineTests/Fixtures`. The benchmarks fail when the work per step (gate evaluations, propagations) grows more than 25% over `benchmark-baseline.json`, which catches an accelerator that silently stops engaging. CI (`engine-tests.yml`) runs all three on GitHub-hosted runners, so the self-hosted machine stays free for the Unity builds.
+The tests live outside `Assets/`, so Unity never imports them and the app builds are unaffected. The chips the tests load are in `Tools/EngineTests/Fixtures`; the example projects are made by `Tools/ExampleBuilder`. The benchmarks fail when the work per step (gate evaluations, propagations) grows more than 25% over `benchmark-baseline.json`, which catches an accelerator that silently stops engaging. CI (`engine-tests.yml`) runs all three on GitHub-hosted runners, so the self-hosted machine stays free for the Unity builds.
 

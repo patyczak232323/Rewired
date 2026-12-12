@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
+using DLS.Simulation;
 using Seb.Types;
 using Seb.Vis;
 using Seb.Vis.UI;
@@ -18,8 +19,8 @@ namespace DLS.Graphics
 		const float Pad = 0.6f;
 		const float ButtonHeight = 2.0f;
 		const float ButtonGap = 0.3f;
-		const float LineHeight = 1.25f;
-		const int MaxPinsListed = 8;
+		static float LineHeight => 1.25f * DesktopTheme.RowZoom;
+		const int MaxPinsListed = 6;
 
 		static readonly List<(string label, Action onPress, bool enabled, bool danger)> actions = new();
 
@@ -101,6 +102,20 @@ namespace DLS.Graphics
 				y = Line(MobilePalette.Describe(project, subchip.Description.Name), left, y, width, RewiredUI.DimText);
 				if (!string.IsNullOrWhiteSpace(subchip.Label)) y = Line("Label: " + subchip.Label, left, y, width, RewiredUI.SecondaryText);
 				if (subchip.ChipType == ChipType.Key && !string.IsNullOrEmpty(subchip.activationKeyString)) y = Line("Key: " + subchip.activationKeyString, left, y, width, RewiredUI.SecondaryText);
+
+				if (!string.IsNullOrEmpty(subchip.RomFile))
+				{
+					project.programFiles.Read(subchip.RomFile, out string error);
+					y = Line("File: " + subchip.RomFile, left, y, width, RewiredUI.SecondaryText);
+					if (error != null) y = Line(error, left, y, width, RewiredUI.Gold);
+				}
+
+				if (subchip.ChipType == ChipType.Port)
+				{
+					int port = (int)subchip.InternalData[0];
+					y = Line($"TCP 127.0.0.1:{port}", left, y, width, RewiredUI.SecondaryText);
+					y = Line(PortHub.Describe(port), left, y, width, RewiredUI.SecondaryText);
+				}
 
 				y = PinList("INPUTS", subchip.InputPins, left, y - 0.4f, width);
 				y = PinList("OUTPUTS", subchip.OutputPins, left, y - 0.2f, width);
@@ -207,7 +222,7 @@ namespace DLS.Graphics
 			}
 
 			DesktopTheme.Text(DesktopTheme.Fit(text.ToUpperInvariant(), left + width - x, scale, true), new Vector2(x, centreY), scale, Color.white, Anchor.TextCentreLeft, true);
-			return top - 1.9f;
+			return top - 2.1f;
 		}
 
 		static float Line(string text, float left, float top, float width, Color col, bool bold = false)
@@ -230,7 +245,7 @@ namespace DLS.Graphics
 		static void Paragraph(string text, float left, float top, float width)
 		{
 			const float scale = 0.42f;
-			foreach (string line in MobileTheme.Wrap(text, width, scale))
+			foreach (string line in DesktopTheme.Wrap(text, width, scale))
 			{
 				DesktopTheme.Text(line, new Vector2(left, top - LineHeight / 2), scale, RewiredUI.DimText);
 				top -= LineHeight * 0.95f;
@@ -252,7 +267,7 @@ namespace DLS.Graphics
 				string name = string.IsNullOrWhiteSpace(pin.Name) ? "(unnamed)" : pin.Name;
 				float centreY = top - LineHeight / 2;
 				UI.DrawPanel(new Vector2(left + 0.15f, centreY), new Vector2(0.4f, 0.4f), pin.GetColHigh(), Anchor.CentreLeft);
-				DesktopTheme.Text(DesktopTheme.Fit(name, width - 4.5f, 0.42f), new Vector2(left + 0.9f, centreY), 0.42f, Color.white);
+				DesktopTheme.Text(DesktopTheme.Fit(name, width - 5.5f, 0.42f), new Vector2(left + 0.9f, centreY), 0.42f, Color.white);
 				DesktopTheme.Text(BitText(pin.bitCount), new Vector2(left + width, centreY), 0.4f, RewiredUI.DimText, Anchor.TextCentreRight);
 				top -= LineHeight;
 			}

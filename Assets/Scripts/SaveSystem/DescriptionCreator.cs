@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DLS.Description;
 using DLS.Game;
+using DLS.Simulation;
 using UnityEngine;
 using Random = System.Random;
 
@@ -50,7 +51,7 @@ namespace DLS.SaveSystem
 		}
 
 		// The editor shows and saves a chip at least as large as its pins and name need. A chip
-		// saved smaller (chips built by RHDL are saved at 2 x 2) is therefore the same chip at the
+		// saved smaller (chips built by RHDL in older versions are saved at 2 x 2) is therefore the same chip at the
 		// larger size; returns the description at that size (a copy, if it changes).
 		public static ChipDescription WithEditorSize(ChipDescription saved)
 		{
@@ -84,7 +85,11 @@ namespace DLS.SaveSystem
 				(uint[])subChip.InternalData?.Clone(),
 				subChip.MirrorX,
 				subChip.MirrorY
-			);
+			)
+			{
+				RomFile = subChip.RomFile,
+				RomFileStart = subChip.RomFileStart
+			};
 		}
 
 		public static SubChipDescription CreateBuiltinSubChipDescriptionForPlacement(ChipType type, string name, int id, Vector2 position)
@@ -106,6 +111,7 @@ namespace DLS.SaveSystem
 			{
 				ChipType.Rom_256x16 => new uint[256], // ROM contents
 				ChipType.Key => new uint[] { 'K' }, // Key binding
+				ChipType.Port => new uint[] { PortHub.DefaultPort }, // TCP port number
 				ChipType.Pulse => new uint[] { 50, 0, 0 }, // Pulse width, ticks remaining, input state old
 				ChipType.DisplayLED => new uint[] { 0 }, // LED colour
 				_ => ChipTypeHelper.IsBusType(type) ? new uint[2] : null

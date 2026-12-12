@@ -97,7 +97,7 @@ namespace DLS.Description
 		// ---- One speed for all projects ----
 		//
 		// The app settings hold one clock speed that every project runs at, unless the project
-		// has a speed of its own (the bundled examples do: Snake is a game and needs 4000 Hz).
+		// has a speed of its own (the bundled examples do: the Computer runs its program at 2000 Hz).
 		// The project file still stores the step rate it runs at, so older versions open it at
 		// the same speed.
 

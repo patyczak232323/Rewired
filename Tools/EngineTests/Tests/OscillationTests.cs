@@ -17,12 +17,12 @@ namespace DLS.Tests
 		[TearDown]
 		public void TearDown() => RewiredEngine.Reset();
 
-		[TestCase("Core8", "Dff", EnginePath.Reference)]
-		[TestCase("Core8", "Dff", EnginePath.FeedbackJit)]
-		[TestCase("CPU8", "DffBit", EnginePath.Reference)]
-		[TestCase("CPU8", "Register8", EnginePath.FeedbackJit)]
-		[TestCase("PIX8", "Ram16x8", EnginePath.Reference)]
-		[TestCase("PIX8", "Ram16x8", EnginePath.FeedbackJit)]
+		[TestCase("Basics", "D FLIP-FLOP", EnginePath.Reference)]
+		[TestCase("Basics", "D FLIP-FLOP", EnginePath.FeedbackJit)]
+		[TestCase("Computer", "REGISTER 8", EnginePath.Reference)]
+		[TestCase("Computer", "REGISTER 8", EnginePath.FeedbackJit)]
+		[TestCase("Computer", "RAM 8", EnginePath.Reference)]
+		[TestCase("Computer", "RAM 8", EnginePath.FeedbackJit)]
 		public void LatchesAlwaysSettle(string project, string name, EnginePath path)
 		{
 			string folder = Path.Combine(Application.dataPath, "Resources", "BundledProjects", project, "Chips");

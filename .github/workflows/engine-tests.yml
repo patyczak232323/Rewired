@@ -1,6 +1,6 @@
 name: Engine tests
 
-# Builds the simulation engine, RHDL and the save system with plain .NET (no Unity) and runs
+# Builds the simulation engine and the save system with plain .NET (no Unity) and runs
 # Tools/EngineTests. Runs on GitHub-hosted runners only: it needs no Unity licence, and the
 # self-hosted machine stays free for the Unity builds that share it.
 on:

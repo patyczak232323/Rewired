@@ -15,7 +15,7 @@ namespace DLS.Graphics
 		{
 			MenuHelper.DrawBackgroundOverlay();
 
-			string text = "The current chip has unsaved changes.\nAre you sure you want to continue?";
+			string text = "This chip has changes that are not saved.\nDiscard them?";
 			Color textCol = new(1, 0.4f, 0.45f);
 			Vector2 textPos = MenuHelper.PopupCentre(5);
 
@@ -28,7 +28,7 @@ namespace DLS.Graphics
 				UI.ModifyPanel(textBGPanelID, Bounds2D.Grow(UI.PrevBounds, 1.5f), RewiredUI.Surface);
 
 				Vector2 topLeft = UI.PrevBounds.BottomLeft + Vector2.down * 1;
-				MenuHelper.CancelConfirmResult button = MenuHelper.DrawCancelConfirmButtons(topLeft, UI.PrevBounds.Width, false);
+				MenuHelper.CancelConfirmResult button = MenuHelper.DrawCancelConfirmButtons(topLeft, UI.PrevBounds.Width, false, confirmLabel: "DISCARD", danger: true);
 
 				MenuHelper.DrawReservedMenuPanel(panelID, UI.GetCurrentBoundsScope());
 

@@ -15,9 +15,14 @@ namespace DLS.Graphics
 		public static Color Accent => DrawSettings.ActiveUITheme.MainMenuButtonTheme.buttonCols.hover;
 		public static Color Surface => ColHelper.Darken(DrawSettings.ActiveUITheme.MenuPanelCol, 0.06f);
 		public static Color SurfaceRaised => ColHelper.Darken(DrawSettings.ActiveUITheme.MenuPanelCol, 0.025f);
-		public static Color DimText => new(1, 1, 1, 0.58f);
-		public static Color SecondaryText => new(1, 1, 1, 0.74f);
-		public static Color UnsavedText => new(1f, 0.82f, 0.3f);
+		public static Color DimText => new(1, 1, 1, 0.7f);
+		public static Color SecondaryText => new(1, 1, 1, 0.84f);
+		public static Color UnsavedText => Gold;
+		// The gold of the logo: marks what is current or needs attention.
+		public static Color Gold => new(1f, 0.79f, 0.28f);
+		public static Color PausedText => new(0.62f, 0.7f, 1f);
+		public static Color RunningText => new(0.36f, 0.8f, 0.5f);
+		public static Color Screen => ColHelper.MakeCol255(17, 19, 25);
 
 		static bool unsavedChanges;
 		static float unsavedCheckTime = -1;
@@ -64,16 +69,13 @@ namespace DLS.Graphics
 			string rightText = null)
 		{
 			DrawSettings.UIThemeDLS theme = DrawSettings.ActiveUITheme;
-			Color bg = ColHelper.Darken(theme.MenuPanelCol, major ? 0.02f : 0.035f);
-
-			UI.DrawPanel(topLeft, new Vector2(width, height), bg, Anchor.TopLeft);
-			Bounds2D bounds = UI.PrevBounds;
+			Bounds2D bounds = Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, height));
 
 			UI.DrawText(
 				title,
 				theme.FontBold,
 				theme.FontSizeRegular * (major ? 0.86f : 0.72f),
-				bounds.CentreLeft + Vector2.right * InnerPad,
+				bounds.CentreLeft + Vector2.right * 0.5f,
 				Anchor.TextCentreLeft,
 				Color.white);
 
@@ -88,7 +90,9 @@ namespace DLS.Graphics
 					SecondaryText);
 			}
 
-			UI.DrawLine(bounds.BottomLeft, bounds.BottomRight, 0.055f, Accent);
+			// A thin rule, its start in gold.
+			UI.DrawLine(bounds.BottomLeft, bounds.BottomRight, 0.06f, MobileTheme.LineCol);
+			UI.DrawLine(bounds.BottomLeft, bounds.BottomLeft + Vector2.right * 2.6f, 0.12f, Gold);
 			UI.OverridePreviousBounds(bounds);
 			return bounds;
 		}
@@ -117,12 +121,12 @@ namespace DLS.Graphics
 				colour ?? SecondaryText);
 		}
 
-		public static void DrawFrame(Bounds2D bounds, bool accentTop = true)
+		public static void DrawFrame(Bounds2D bounds)
 		{
-			Color border = ColHelper.MakeCol255(54, 56, 63);
+			Color border = MobileTheme.LineCol;
 			const float width = 0.05f;
 			UI.DrawLine(bounds.BottomLeft, bounds.TopLeft, width, border);
-			UI.DrawLine(bounds.TopLeft, bounds.TopRight, accentTop ? 0.07f : width, accentTop ? Accent : border);
+			UI.DrawLine(bounds.TopLeft, bounds.TopRight, width, border);
 			UI.DrawLine(bounds.TopRight, bounds.BottomRight, width, border);
 			UI.DrawLine(bounds.BottomRight, bounds.BottomLeft, width, border);
 			UI.OverridePreviousBounds(bounds);
