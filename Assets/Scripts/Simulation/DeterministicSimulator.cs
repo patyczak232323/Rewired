@@ -1092,6 +1092,7 @@ namespace DLS.Simulation
 
 				if (deltaCycles >= maxDeltaCycles)
 				{
+					if (SettleOneAtATime()) return (true, deltaCycles);
 					TraceNonConvergence(maxDeltaCycles);
 					ClearWorkQueues();
 					return (false, deltaCycles);
@@ -1111,6 +1112,10 @@ namespace DLS.Simulation
 					int chipIndex = evaluationBatch[i];
 					if (!TryBeginChipEvaluation(chipIndex, currentEvaluationEpoch))
 					{
+						// Nothing of this delta was committed: evaluate all of it again.
+						pendingPinStates.Clear();
+						for (int k = 0; k < evaluationBatch.Count; k++) MarkDirty(evaluationBatch[k]);
+						if (SettleOneAtATime()) return (true, deltaCycles);
 						TraceRepeatedEvaluation(chipIndex);
 						ClearWorkQueues();
 						return (false, deltaCycles);
@@ -1146,6 +1151,40 @@ namespace DLS.Simulation
 			}
 
 			return (true, deltaCycles);
+		}
+
+		// Settles a circuit that keeps oscillating. Because all gates switch at the same moment,
+		// a latch set and reset at once flips both of its gates back and forth for ever, where
+		// in a real one the slightly faster gate wins. Giving up would leave its gates with
+		// outputs that contradict their inputs. Here gates take turns, oldest first (so always
+		// with the same result), which lets one win. False for a circuit that really oscillates,
+		// such as a ring of three inverters.
+		static bool SettleOneAtATime()
+		{
+			Queue<int> turn = new();
+			int budget = -1;
+			while (true)
+			{
+				DrainTargetQueue();
+				for (int i = 0; i < dirtyChips.Count; i++) turn.Enqueue(dirtyChips[i]);
+				dirtyChips.Clear();
+				if (turn.Count == 0) return true;
+
+				if (budget < 0) budget = Math.Max(MinPowerOnEvaluationBudget, turn.Count * 64);
+				if (budget-- == 0)
+				{
+					// Left as pending work, so the caller can name the suspects.
+					while (turn.Count > 0) dirtyChips.Add(turn.Dequeue());
+					return false;
+				}
+
+				int chipIndex = turn.Dequeue();
+				dirtyChipFlags[chipIndex] = false;
+				pendingPinStates.Clear();
+				EvaluateCombinationalChip(chipIndex);
+				LastGateEvaluations++;
+				CommitPendingOutputs();
+			}
 		}
 
 		static SimulationExecutionPath GetExecutionPath(SimChip chip)

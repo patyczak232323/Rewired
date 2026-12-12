@@ -140,6 +140,12 @@ namespace DLS.Benchmarks
 				{
 					ChipDescription[] chips = Directory.GetFiles(Path.Combine(folder, "Chips"), "*.json").OrderBy(f => f)
 						.Select(f => Serializer.DeserializeChipDescription(File.ReadAllText(f))).ToArray();
+					// CPU8's program ends in a jump to itself after some 40 steps, and measuring a
+					// processor that does nothing says little: make it start over.
+					foreach (SubChipDescription rom in chips.SelectMany(c => c.SubChips))
+					{
+						if (rom.InternalData?.Length > 11 && rom.InternalData[11] == 0xD80B) rom.InternalData[11] = 0xD800;
+					}
 					ChipLibrary projectLibrary = TestLibrary.Create(chips);
 					ChipDescription root = chips.Single(c => c.Name == startChip);
 					TestCircuit c = new(root, projectLibrary, mode == "LUT only" ? EnginePaths.Force(EnginePath.FullLut) : null);
