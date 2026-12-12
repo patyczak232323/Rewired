@@ -166,6 +166,8 @@ namespace DLS.Game
 			Pattern(@"^Are you sure you want to delete this collection\? The chips inside of it will be moved to (.+)\.$", m => $"Na pewno usunąć tę kolekcję? Jej układy trafią do {m.Groups[1].Value}."),
 			Pattern(@"^Programs connect to (.+)$", m => "Programy łączą się z " + m.Groups[1].Value),
 			Pattern(@"^A number from (\d+) to (\d+)$", m => $"Liczba od {m.Groups[1].Value} do {m.Groups[2].Value}"),
+			Pattern(@"^line (\d+): not an Intel HEX record$", m => $"wiersz {m.Groups[1].Value}: to nie jest rekord Intel HEX"),
+			Pattern(@"^line (\d+): the checksum is wrong$", m => $"wiersz {m.Groups[1].Value}: zła suma kontrolna"),
 			Pattern(@"^line (\d+): (.+) is not a 16-bit word$", m => $"wiersz {m.Groups[1].Value}: {m.Groups[2].Value} to nie 16-bitowe słowo"),
 			Pattern(@"^(\d+) WORDS  /  (\d+) BIT$", m => $"słowa: {m.Groups[1].Value}, bity: {m.Groups[2].Value}"),
 			Pattern(@"^TRUTH TABLE  /  (.+)$", m => "Tabela prawdy  /  " + m.Groups[1].Value),

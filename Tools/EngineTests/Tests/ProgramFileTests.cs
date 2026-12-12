@@ -52,6 +52,31 @@ namespace DLS.Tests
 			Assert.Throws<InvalidDataException>(() => ProgramFile.Read("a.bin", new byte[ProgramFile.MaxWords * 2 + 1]));
 		}
 
+		// Notepad on Windows saves "Unicode" text as UTF-16 with a byte order mark.
+		[Test]
+		public void Utf16TextIsRead()
+		{
+			byte[] little = new byte[] { 0xFF, 0xFE }.Concat(Encoding.Unicode.GetBytes("1805 ff\r\n")).ToArray();
+			byte[] big = new byte[] { 0xFE, 0xFF }.Concat(Encoding.BigEndianUnicode.GetBytes("1805 ff\r\n")).ToArray();
+			CollectionAssert.AreEqual(new uint[] { 0x1805, 0xFF }, ProgramFile.Read("p.txt", little));
+			CollectionAssert.AreEqual(new uint[] { 0x1805, 0xFF }, ProgramFile.Read("p.txt", big));
+		}
+
+		// What an assembler or an EPROM programmer writes: bytes, two a word, low byte first.
+		[Test]
+		public void IntelHexIsRead()
+		{
+			const string file = ":040000000518123499\r\n:02000800FF00F7\r\n:00000001FF\r\n";
+			CollectionAssert.AreEqual(new uint[] { 0x1805, 0x3412, 0, 0, 0xFF }, Hex(file));
+		}
+
+		[TestCase(":04000000051812349A", "line 1: the checksum is wrong")]
+		[TestCase(":050000000518123499", "line 1: not an Intel HEX record")]
+		[TestCase(":04000000051812XX99", "line 1: not an Intel HEX record")]
+		[TestCase(":0400", "line 1: not an Intel HEX record")]
+		public void BrokenIntelHexIsExplained(string text, string message) =>
+			Assert.AreEqual(message, Assert.Throws<InvalidDataException>(() => Hex(text)).Message);
+
 		[Test]
 		public void BinaryFilesHaveTheLowByteFirst() =>
 			CollectionAssert.AreEqual(new uint[] { 0x1805, 0xFF }, ProgramFile.Read("PROGRAM.BIN", new byte[] { 0x05, 0x18, 0xFF }));

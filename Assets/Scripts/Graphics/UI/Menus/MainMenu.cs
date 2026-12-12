@@ -794,7 +794,8 @@ namespace DLS.Graphics
 
 				InputFieldState state = UI.InputField(ID_ProjectNameInput, inputTheme, UI.Centre, inputFieldSize, "", Anchor.Centre, padding.x, projectNameValidator, true);
 
-				string projectName = state.text;
+				// Spaces around a name are never meant: "  Clock" would look like Clock in the list.
+				string projectName = state.text.Trim();
 				bool validProjectName = !string.IsNullOrWhiteSpace(projectName) && SaveUtils.ValidFileName(projectName);
 				bool projectNameAlreadyExists = false;
 				foreach (string existingProjectName in allProjectNames)
