@@ -184,7 +184,8 @@ namespace DLS.SaveSystem
 				devPin.Pin.bitCount,
 				// Don't save colour info for output pin since it changes based on received input, so would just trigger unecessary 'unsaved changes' warnings
 				devPin.IsInputPin ? devPin.Pin.Colour : default,
-				devPin.pinValueDisplayMode
+				devPin.pinValueDisplayMode,
+				devPin.Pin.Description
 			);
 
 		static Color RandomInitialChipColour()

@@ -24,8 +24,9 @@ the low byte (n) is a number, an address or a port.
   v is written  5  (the number), [5] (RAM[5]) or [X] (RAM[X]).
 
 Ports of the Computer: IN 0 = keys (bit 0 W, 1 A, 2 S, 3 D), IN 1 = a random number,
-IN 2 = colour of the screen pixel A (rrggbb). OUT 0 = score display (two decimal digits),
-OUT 128 + colour = set screen pixel A to colour (rrggbb).
+IN 2 = colour of the screen pixel X = A, Y (rrggbb). The screen is 64 x 64; OUT 64 sets Y = A,
+OUT 128 + colour sets pixel X = A, Y to the colour (rrggbb), OUT 32 makes the whole screen
+black, OUT 0 = score display (two decimal digits).
 """
 
 OPS = ["NOP", "LD", "ADD", "SUB", "AND", "OR", "XOR", "IN", "CMP", "ST", "LDX", "OUT", "JMP", "JZ", "JNZ", "JC"]
@@ -138,7 +139,8 @@ class Model:
         self.ram = [0] * ram_size
         self.pc = self.a = self.x = 0
         self.z = self.c = 0
-        self.screen = [0] * 256
+        self.screen = [0] * 4096
+        self.y = 0
         self.score = 0
         self.keys = 0
         self.random = 1
@@ -150,8 +152,11 @@ class Model:
         if p == 1:
             return self.random
         if p == 2:
-            return self.screen[self.a]
+            return self.screen[self.pixel()]
         return 0
+
+    def pixel(self):
+        return (self.y & 63) * 64 + (self.a & 63)
 
     def step(self):
         w = self.rom[self.pc]
@@ -188,7 +193,11 @@ class Model:
             self.x = v
         elif name == "OUT":
             if n & 128:
-                self.screen[self.a] = n & 63
+                self.screen[self.pixel()] = n & 63
+            elif n & 64:
+                self.y = self.a
+            elif n & 32:
+                self.screen = [0] * 4096
             else:
                 self.score = self.a
         elif name == "JMP" or (name == "JZ" and self.z) or (name == "JNZ" and not self.z) or (name == "JC" and self.c):

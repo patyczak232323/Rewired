@@ -74,7 +74,9 @@ namespace UnityEngine
 		public static bool isEditor => true;
 		public static bool isMobilePlatform => false;
 		public static RuntimePlatform platform => RuntimePlatform.LinuxEditor;
+		public static SystemLanguage systemLanguage => SystemLanguage.English;
 	}
+	public enum SystemLanguage { English, Polish }
 	public static class Time { public static float unscaledTime => (float)Environment.TickCount64 / 1000f; public static float unscaledDeltaTime => 0.016f; public static int frameCount => 0; }
 	public enum FullScreenMode { ExclusiveFullScreen, FullScreenWindow, MaximizedWindow, Windowed }
 	public enum KeyCode
@@ -143,4 +145,9 @@ namespace UnityEngine.TestTools
 	{
 		public static void Expect(UnityEngine.LogType type, System.Text.RegularExpressions.Regex message) { }
 	}
+}
+
+namespace Seb.Vis.UI
+{
+	public static class UI { public static Func<string, string> Translate = text => text; }
 }

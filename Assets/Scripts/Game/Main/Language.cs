@@ -144,6 +144,26 @@ namespace DLS.Game
 			Pattern(@"^input of this chip, (.+)$", m => "wejście tego układu, " + Translate(m.Groups[1].Value)),
 			Pattern(@"^output of this chip, (.+)$", m => "wyjście tego układu, " + Translate(m.Groups[1].Value)),
 			Pattern(@"^Delete (.+)\?$", m => $"Usunąć {m.Groups[1].Value}?"),
+			Pattern(@"^v(\S+)  •  (\d+) ([A-Z][a-z]{2}) (\d{4})$", m => $"v{m.Groups[1].Value}  •  {m.Groups[2].Value} {Rest(" " + m.Groups[3].Value).Trim()} {m.Groups[4].Value}"),
+			Pattern(@"^Only on the processor here: (.+)\.$", m => $"Tu tylko na procesorze: {Translate(m.Groups[1].Value)}."),
+			Pattern(@"^(.*)  •  not saved$", m => m.Groups[1].Value + "  •  niezapisane"),
+			Pattern(@"^STOPPED: (.+)$", m => "Zatrzymano: " + m.Groups[1].Value),
+			Pattern(@"^TAP THE BOARD TO PLACE (.+)$", m => "Stuknij planszę, żeby postawić: " + PlacingWhat(m.Groups[1].Value)),
+			Pattern(@"^(.+) can't go inside itself\. Start a NEW CHIP to use it\.$", m => $"{m.Groups[1].Value} nie wejdzie sam w siebie. Zacznij nowy układ, żeby go użyć."),
+			Pattern(@"^Move ""(.+)"" to deleted projects\?$", m => $"Przenieść „{m.Groups[1].Value}” do usuniętych projektów?"),
+			Pattern(@"^Requires version (.+) or later\.$", m => $"Wymaga wersji {m.Groups[1].Value} lub nowszej."),
+			Pattern(@"^Single bit: (.+) is bit (\d+)\.$", m => $"Pojedynczy bit: {m.Groups[1].Value} to bit {m.Groups[2].Value}."),
+			Pattern(@"^(\d+) bits$", m => Count(m, "bit", "bity", "bitów")),
+			Pattern(@"^WIRE: (.+)$", m => "Przewód: " + m.Groups[1].Value),
+			Pattern(@"^PIN: (.+)$", m => "Pin: " + m.Groups[1].Value),
+			Pattern(@"^(.+)  \[ALL PROJECTS\]$", m => m.Groups[1].Value + "  [wszystkie projekty]"),
+			Pattern(@"^(.+)  \[GLOBAL\]$", m => m.Groups[1].Value + "  [globalny]"),
+			Pattern(@"^(.+) Find it in (.+)\.$", m => $"{Translate(m.Groups[1].Value)} Znajdziesz go w {m.Groups[2].Value}."),
+			Pattern(@"^(.+) Copy to Downloads failed\.$", m => $"{Translate(m.Groups[1].Value)} Nie udało się skopiować do Pobranych."),
+			Pattern(@"^It is used by (.+) and (\d+) others\.$", m => $"Używają go {Translate(m.Groups[1].Value)} i {Count(m, 2, "inny", "inne", "innych")}."),
+			Pattern(@"^It is used by (.+) and (.+)\.$", m => $"Używają go {Translate(m.Groups[1].Value)} i {m.Groups[2].Value}."),
+			Pattern(@"^It is used by (.+)\.$", m => $"Używa go {Translate(m.Groups[1].Value)}."),
+			Pattern(@"^Are you sure you want to delete this collection\? The chips inside of it will be moved to (.+)\.$", m => $"Na pewno usunąć tę kolekcję? Jej układy trafią do {m.Groups[1].Value}."),
 			Pattern(@"^Programs connect to (.+)$", m => "Programy łączą się z " + m.Groups[1].Value),
 			Pattern(@"^A number from (\d+) to (\d+)$", m => $"Liczba od {m.Groups[1].Value} do {m.Groups[2].Value}"),
 			Pattern(@"^line (\d+): (.+) is not a 16-bit word$", m => $"wiersz {m.Groups[1].Value}: {m.Groups[2].Value} to nie 16-bitowe słowo"),
@@ -194,12 +214,61 @@ namespace DLS.Game
 				if (match.Success) return make(match);
 			}
 
+			// A heading with a colon: DISPLAY: is DISPLAY.
+			if (text.Length > 1 && text[^1] == ':' && polish.ContainsKey(text[..^1])) return Translate(text[..^1]) + ":";
+
+			// A message put together from known sentences.
+			List<string> sentences = Sentences(text);
+			if (sentences.Count > 1)
+			{
+				bool any = false;
+				for (int i = 0; i < sentences.Count; i++)
+				{
+					string translated = Translate(sentences[i]);
+					any |= !ReferenceEquals(translated, sentences[i]) && translated != sentences[i];
+					sentences[i] = translated;
+				}
+
+				if (any) return string.Join(" ", sentences);
+			}
+
 			return text;
 		}
 
-		static string Count(Match match, string one, string few, string many)
+		// Splits after . ? or ! followed by spaces.
+		static List<string> Sentences(string text)
 		{
-			string number = match.Groups[1].Value;
+			List<string> sentences = new();
+			int start = 0;
+			for (int i = 0; i < text.Length - 1; i++)
+			{
+				if (text[i] is not ('.' or '?' or '!') || text[i + 1] != ' ') continue;
+				int next = i + 1;
+				while (next < text.Length && text[next] == ' ') next++;
+				if (next == text.Length) break;
+				sentences.Add(text.Substring(start, i + 1 - start));
+				start = next;
+				i = next - 1;
+			}
+
+			sentences.Add(text.Substring(start));
+			return sentences;
+		}
+
+		static string PlacingWhat(string what) => what switch
+		{
+			"IT" => "część",
+			"THEM" => "części",
+			"THE INPUT" => "wejście",
+			"THE OUTPUT" => "wyjście",
+			_ => what
+		};
+
+		static string Count(Match match, string one, string few, string many) => Count(match, 1, one, few, many);
+
+		static string Count(Match match, int group, string one, string few, string many)
+		{
+			string number = match.Groups[group].Value;
 			if (!int.TryParse(number, out int n)) return number + " " + many;
 			bool isFew = n % 10 is >= 2 and <= 4 && n % 100 is not (>= 12 and <= 14);
 			return number + " " + (n == 1 ? one : isFew ? few : many);

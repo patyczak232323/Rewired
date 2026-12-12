@@ -54,7 +54,7 @@ The combinational JIT needs to generate code while the app runs. Android and Web
 - IL2CPP builds pick the interpreter for combinational chips up front (`ENABLE_IL2CPP`), and every other platform falls back to it if creating a `DynamicMethod` fails;
 - the hottest loops (the interpreter and the delta-cycle core) are marked with `Il2CppSetOption` to drop IL2CPP's null and array-bounds checks. Every index used there comes from tables the engine built for exactly those arrays.
 
-The desktop builds (Mono) keep generated machine code for combinational chips. For feedback chips settling beat it: on the example projects Snake ran about 1.6× and Core8 about 1.9× faster with settling than with generated full sweeps, and CPU8 the same.
+The Windows and Linux players are compiled with IL2CPP too, so they also run the interpreter; generated machine code for combinational chips is left to the Unity editor and the .NET engine tests. For feedback chips settling beat it anyway: on the example projects Snake ran about 1.6× and Core8 about 1.9× faster with settling than with generated full sweeps, and CPU8 the same. The players are faster on IL2CPP than on Mono overall: the Windows player measured in CI (Settings > Speed test, processor) ran Basics 1.18×, Clock 1.29× and Computer 1.61× faster than the same player on Mono, and the Linux player about 2× faster in the game.
 
 How the interpreter is checked:
 

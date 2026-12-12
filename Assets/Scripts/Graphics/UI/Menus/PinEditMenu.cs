@@ -10,8 +10,10 @@ namespace DLS.Graphics
 	public static class PinEditMenu
 	{
 		const string MaxLengthPinName = "MY LONG PIN NAME";
+		const int MaxDescriptionLength = 90;
 		static DevPinInstance devPin;
 		static readonly UIHandle ID_NameField = new("PinEditMenu_NameField");
+		static readonly UIHandle ID_DescriptionField = new("PinEditMenu_DescriptionField");
 		static readonly UIHandle ID_ValueDisplayMode = new("PinEditMenu_ValueDisplayMode");
 
 		static readonly string[] PinDecimalDisplayOptions =
@@ -27,6 +29,8 @@ namespace DLS.Graphics
 			InputFieldState inputFieldState = UI.GetInputFieldState(ID_NameField);
 			inputFieldState.SetText(devPin.Pin.Name);
 			inputFieldState.SelectAll();
+
+			UI.GetInputFieldState(ID_DescriptionField).SetText(devPin.Pin.Description ?? string.Empty);
 
 			UI.GetWheelSelectorState(ID_ValueDisplayMode).index = (int)devPin.pinValueDisplayMode;
 		}
@@ -54,6 +58,11 @@ namespace DLS.Graphics
 				Bounds2D inputFieldBounds = UI.PrevBounds;
 				string newName = inputFieldState.text;
 
+				// What the pin is for: shown when the pin is hovered and in the inspector.
+				Vector2 descriptionPos = pos + Vector2.down * (inputFieldSize.y + spacing);
+				InputFieldState descriptionFieldState = UI.InputField(ID_DescriptionField, inputTheme, descriptionPos, inputFieldSize, devPin.Pin.Description ?? string.Empty, Anchor.Centre, padX / 2, ValidatePinDescriptionInput, false);
+				string newDescription = descriptionFieldState.text;
+
 				// Draw value display options
 				if (devPin.BitCount != PinBitCount.Bit1)
 				{
@@ -72,13 +81,14 @@ namespace DLS.Graphics
 
 				// Keyboard shortcuts and UI input
 				if (KeyboardShortcuts.CancelShortcutTriggered || buttonIndex == 0) Cancel();
-				else if (KeyboardShortcuts.ConfirmShortcutTriggered || buttonIndex == 1) Confirm(newName);
+				else if (KeyboardShortcuts.ConfirmShortcutTriggered || buttonIndex == 1) Confirm(newName, newDescription);
 			}
 		}
 
-		static void Confirm(string newName)
+		static void Confirm(string newName, string newDescription)
 		{
 			devPin.Pin.Name = newName;
+			devPin.Pin.Description = string.IsNullOrWhiteSpace(newDescription) ? null : newDescription.Trim();
 
 			if (devPin.BitCount != PinBitCount.Bit1)
 			{
@@ -99,5 +109,6 @@ namespace DLS.Graphics
 		}
 
 		static bool ValidatePinNameInput(string name) => name.Length <= MaxLengthPinName.Length;
+		static bool ValidatePinDescriptionInput(string text) => text.Length <= MaxDescriptionLength;
 	}
 }

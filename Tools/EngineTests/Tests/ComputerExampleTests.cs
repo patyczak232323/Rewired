@@ -11,7 +11,7 @@ using NUnit.Framework;
 namespace DLS.Tests
 {
 	// The Computer example: an 8-bit computer built from NAND gates (CPU, 64 bytes of RAM,
-	// a program ROM, a colour screen, a score display) that plays Snake.
+	// a program ROM, a 64 x 64 colour screen, a score display) that plays Snake.
 	//
 	// The CPU is checked instruction by instruction against a model written from the
 	// instruction set (C8 below), with the tests playing the board around it; the whole
@@ -76,13 +76,24 @@ namespace DLS.Tests
 			{
 				public uint[] Rom;
 				public readonly byte[] Ram = new byte[64];
-				public readonly byte[] Screen = new byte[256];
-				public int Pc, A, X, Z, C, Score;
+				public byte[] Screen = new byte[4096];
+				public int Pc, A, X, Z, C, Score, Y;
 				public int Keys, Random;
 
 				public Model(uint[] rom) => Rom = rom.Concat(new uint[256]).Take(256).ToArray();
 
-				public int PortIn(int port) => (port & 3) switch { 0 => Keys, 1 => Random, 2 => Screen[A], _ => 0 };
+				public int PortIn(int port) => (port & 3) switch { 0 => Keys, 1 => Random, 2 => Screen[Pixel(A, Y)], _ => 0 };
+
+				public static int Pixel(int x, int y) => (y & 63) * 64 + (x & 63);
+
+				// OUT: 128 + colour draws pixel A, Y; 64 sets Y; 32 clears the screen; else the score.
+				public void Out(int port, int a)
+				{
+					if ((port & 128) != 0) Screen[Pixel(a, Y)] = (byte)(port & 63);
+					else if ((port & 64) != 0) Y = a;
+					else if ((port & 32) != 0) Screen = new byte[4096];
+					else Score = a;
+				}
 
 				public void Step()
 				{
@@ -112,10 +123,7 @@ namespace DLS.Tests
 							break;
 						case "ST": Ram[addr] = (byte)A; break;
 						case "LDX": X = v; break;
-						case "OUT":
-							if ((n & 128) != 0) Screen[A] = (byte)(n & 63);
-							else Score = A;
-							break;
+						case "OUT": Out(n, A); break;
 						case "JMP": next = n; break;
 						case "JZ": if (Z == 1) next = n; break;
 						case "JNZ": if (Z == 0) next = n; break;
@@ -171,11 +179,10 @@ namespace DLS.Tests
 				Cpu.Step();
 				if (!apply) return;
 				if (write) Model.Ram[address] = (byte)data;
-				if (output && (arg & 128) != 0) Model.Screen[data] = (byte)(arg & 63);
-				else if (output) Model.Score = data;
+				if (output) Model.Out(arg, data);
 			}
 
-			int PortIn(int port, int a) => (port & 3) switch { 0 => Model.Keys, 1 => Model.Random, 2 => Model.Screen[a], _ => 0 };
+			int PortIn(int port, int a) => (port & 3) switch { 0 => Model.Keys, 1 => Model.Random, 2 => Model.Screen[C8.Model.Pixel(a, Model.Y)], _ => 0 };
 		}
 
 		// The CPU and the model run the same program side by side; after every instruction the
@@ -197,6 +204,7 @@ namespace DLS.Tests
 				CollectionAssert.AreEqual(model.Ram, board.Model.Ram, $"RAM after instruction {i}");
 				CollectionAssert.AreEqual(model.Screen, board.Model.Screen, $"screen after instruction {i}");
 				Assert.AreEqual(model.Score, board.Model.Score);
+				Assert.AreEqual(model.Y, board.Model.Y);
 			}
 		}
 
@@ -271,12 +279,21 @@ namespace DLS.Tests
 				ST [0]
 				IN 1           ; random
 				ST [1]
+				LD 41
+				OUT 64         ; Y = 41
 				LD 0x37
-				OUT 0x8C       ; pixel 0x37 green
+				OUT 0x8C       ; pixel 55, 41 green
 				IN 2           ; read it back
 				ST [2]
+				LD 9
+				IN 2           ; pixel 9, 41: black
+				ST [3]
 				OUT 0          ; score
-		end:    JMP end", 12, (i, model, board) => { model.Keys = 9; model.Random = 0xA5; });
+				OUT 32         ; clear the screen
+				LD 0x37
+				IN 2
+				ST [4]
+		end:    JMP end", 20, (i, model, board) => { model.Keys = 9; model.Random = 0xA5; });
 		}
 
 		[Test]
@@ -335,14 +352,14 @@ namespace DLS.Tests
 				(ChipLibrary library, List<ChipDescription> chips) = SavedChips.LoadProject("Computer");
 				Circuit = new TestCircuit(chips.Single(c => c.Name == "COMPUTER"), library);
 				RewiredEngine.StepsPerClockTransition = 1;
-				Screen = BundledProjectTests.Find(Circuit.Root, ChipType.DisplayRGB);
+				Screen = BundledProjectTests.Find(Circuit.Root, ChipType.DisplayRGB64);
 				ScoreDigits = BundledProjectTests.FindAll(Circuit.Root, ChipType.SevenSegmentDisplay).ToArray();
 			}
 
-			// rrggbb, as the program writes colours
+			// rrggbb, as the program writes colours; address = 64 * y + x
 			public int Pixel(int address)
 			{
-				uint c = Screen.InternalState[address];
+				uint c = Screen.InternalState[DisplayRgb64.FrontOffset + address];
 				return (int)(((c & 15) >> 2) << 4 | ((c >> 4 & 15) >> 2) << 2 | (c >> 8 & 15) >> 2);
 			}
 
@@ -353,64 +370,98 @@ namespace DLS.Tests
 			public void Run(int steps) => Circuit.Step(steps);
 		}
 
-		const int Wall = 0x15, Green = 0x0C, Red = 0x30;
+		const int Wall = 0x15, Red = 0x30;
 
-		static string Map(Computer c) => string.Join("\n", Enumerable.Range(0, 16).Reverse().Select(y =>
-			string.Concat(Enumerable.Range(0, 16).Select(x => c.Pixel(y * 16 + x) switch { 0 => '.', Wall => '#', Green => 'o', Red => '*', _ => '?' }))));
+		// The body is green; its shade says where the next part of the snake is.
+		static bool IsSnake(int colour) => colour is 0x08 or 0x09 or 0x0C or 0x0D;
+
+		static IEnumerable<int> Pixels => Enumerable.Range(0, 4096);
+
+		static string Map(Computer c, int head) => string.Join("\n", Enumerable.Range(0, 64).Reverse().Select(y =>
+			string.Concat(Enumerable.Range(0, 64).Select(x => c.Pixel(y * 64 + x) switch
+			{
+				0 => '.', Wall => '#', Red => '*', var p when IsSnake(p) => y * 64 + x == head ? '@' : 'o', _ => '?'
+			}))));
+
+		// Until the walls are drawn and the snake is there.
+		static void WaitForWalls(Computer c)
+		{
+			for (int i = 0; i < 60 && Pixels.Count(a => IsSnake(c.Pixel(a))) < 3; i++) c.Run(200);
+		}
 
 		[Test]
 		public void SnakeStartsWithoutPressingAnything()
 		{
 			Computer c = new();
-			for (int i = 0; i < 40 && c.Pixel(255) != Wall; i++) c.Run(500);
+			WaitForWalls(c);
 			Assert.AreEqual(Wall, c.Pixel(0), "the walls should be drawn");
-			Assert.AreEqual(Wall, c.Pixel(255));
+			Assert.AreEqual(Wall, c.Pixel(4095));
+			Assert.AreEqual(4 * 63, Pixels.Count(a => c.Pixel(a) == Wall), "a wall all round the screen");
 			c.Run(400);
-			Assert.AreEqual(3, Enumerable.Range(0, 256).Count(a => c.Pixel(a) == Green), "a snake of three");
-			Assert.AreEqual(1, Enumerable.Range(0, 256).Count(a => c.Pixel(a) == Red), "one piece of food");
+			Assert.AreEqual(3, Pixels.Count(a => IsSnake(c.Pixel(a))), "a snake of three");
+			Assert.AreEqual(1, Pixels.Count(a => c.Pixel(a) == Red), "one piece of food");
 			Assert.AreEqual(0, c.Score);
 		}
 
-		// A bot that watches the screen: the new head is the green pixel that was not green a
+		// A bot that watches the screen: the new head is the snake pixel that was not there a
 		// moment ago. It steers towards the food and away from walls and its own body.
 		[Test]
 		public void TheSnakeEatsAndScores()
 		{
 			Computer c = new();
-			for (int i = 0; i < 40 && c.Pixel(255) != Wall; i++) c.Run(500);
-			HashSet<int> green = new(Enumerable.Range(0, 256).Where(a => c.Pixel(a) == Green));
-			int head = green.Max(), dir = 1;
-			for (int step = 0; step < 400 && c.Score == 0; step++)
+			WaitForWalls(c);
+			HashSet<int> body = new(Pixels.Where(a => IsSnake(c.Pixel(a))));
+			int head = body.Max(), dir = 1;
+			for (int step = 0; step < 3000 && c.Score < 2; step++)
 			{
-				c.Run(100);
-				HashSet<int> now = new(Enumerable.Range(0, 256).Where(a => c.Pixel(a) == Green));
-				int[] added = now.Except(green).ToArray();
-				green = now;
+				c.Run(60);
+				HashSet<int> now = new(Pixels.Where(a => IsSnake(c.Pixel(a))));
+				int[] added = now.Except(body).ToArray();
+				body = now;
 				if (added.Length == 1)
 				{
-					dir = (added[0] - head) & 255;
+					dir = added[0] - head;
 					head = added[0];
 				}
 
-				int food = Enumerable.Range(0, 256).FirstOrDefault(a => c.Pixel(a) == Red, -1);
+				int food = Pixels.FirstOrDefault(a => c.Pixel(a) == Red, -1);
 				if (food < 0) continue;
-				(int d, char key)[] moves = { (1, 'D'), (255, 'A'), (16, 'W'), (240, 'S') };
-				int Distance(int a) => Math.Abs((a & 15) - (food & 15)) + Math.Abs((a >> 4) - (food >> 4));
+				(int d, char key)[] moves = { (1, 'D'), (-1, 'A'), (64, 'W'), (-64, 'S') };
+				int Distance(int a) => Math.Abs((a & 63) - (food & 63)) + Math.Abs((a >> 6) - (food >> 6));
 				var best = moves
-					.Where(m => ((m.d + dir) & 255) != 0)
-					.Where(m => c.Pixel((head + m.d) & 255) is 0 or Red)
-					.OrderBy(m => Distance((head + m.d) & 255))
+					.Where(m => m.d != -dir)
+					.Where(m => c.Pixel(head + m.d) is 0 or Red)
+					.OrderBy(m => Distance(head + m.d))
 					.FirstOrDefault();
 				if (best.key != '\0' && best.d != dir) c.Keys(best.key);
 				else c.Keys();
 			}
 
-			Assert.AreEqual(1, c.Score, "the snake should have eaten once");
+			Assert.AreEqual(2, c.Score, "the snake should have eaten twice\n" + Map(c, head));
 			c.Keys();
-			c.Run(800); // the next step, in which the tail stays where it is
-			// (between drawing the new head and clearing the old tail the snake is one longer)
-			int length = Enumerable.Range(0, 256).Count(a => c.Pixel(a) == Green);
-			Assert.That(length, Is.InRange(3 + c.Score, 4 + c.Score), "one longer for each piece of food\n" + Map(c));
+			c.Run(2000); // a few more steps, so that the snake has grown
+			// each piece of food makes it three longer
+			int length = Pixels.Count(a => IsSnake(c.Pixel(a)));
+			Assert.That(length, Is.InRange(3 + 3 * c.Score - 1, 3 + 3 * c.Score + 1), "three longer for each piece of food\n" + Map(c, head));
+		}
+
+		// The tail follows the body by the shades of green: after the snake has turned, the
+		// length stays the same while it goes on.
+		[Test]
+		public void TheTailFollowsTheBodyRoundCorners()
+		{
+			Computer c = new();
+			WaitForWalls(c);
+			c.Keys('W');
+			c.Run(800);
+			c.Keys('A');
+			c.Run(800);
+			c.Keys();
+			for (int i = 0; i < 6; i++)
+			{
+				c.Run(400);
+				Assert.That(Pixels.Count(a => IsSnake(c.Pixel(a))), Is.InRange(3, 4), "the snake stays three long\n" + Map(c, -1));
+			}
 		}
 	}
 }

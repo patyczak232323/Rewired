@@ -21,14 +21,16 @@ namespace DLS.Simulation
 		// Internal state.
 		public const int PortIndex = 0;
 		public const int ClockIndex = 1;
-		public const int StateLength = 2;
+		public const int ShownTicketIndex = 2; // which arrived byte DATA shows (see PortHub.TryPeek)
+		public const int StateLength = 3;
 
 		public static int Port(SimChip chip) => (int)chip.InternalState[PortIndex];
 
 		public static void Outputs(SimChip chip, out uint data, out uint ready, out uint connected)
 		{
 			int port = Port(chip);
-			bool hasByte = PortHub.TryPeek(port, out byte value);
+			bool hasByte = PortHub.TryPeek(port, out byte value, out uint ticket);
+			chip.InternalState[ShownTicketIndex] = ticket;
 			data = value;
 			ready = hasByte ? PinState.LogicHigh : PinState.LogicLow;
 			connected = PortHub.IsConnected(port) ? PinState.LogicHigh : PinState.LogicLow;
@@ -44,7 +46,7 @@ namespace DLS.Simulation
 			int port = Port(chip);
 			if (PinState.FirstBitHigh(chip.InputPins[PinWrite].State)) PortHub.Send(port, (byte)PinState.GetBitStates(chip.InputPins[PinSend].State));
 			// Only a byte the circuit has been shown is taken, never one that arrived during this step.
-			if (PinState.FirstBitHigh(chip.InputPins[PinRead].State) && PinState.FirstBitHigh(chip.OutputPins[PinReady].State)) PortHub.TakeReceived(port);
+			if (PinState.FirstBitHigh(chip.InputPins[PinRead].State) && PinState.FirstBitHigh(chip.OutputPins[PinReady].State)) PortHub.TakeReceived(port, chip.InternalState[ShownTicketIndex]);
 		}
 	}
 }

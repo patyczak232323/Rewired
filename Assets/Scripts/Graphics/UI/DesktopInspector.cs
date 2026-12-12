@@ -270,6 +270,13 @@ namespace DLS.Graphics
 				DesktopTheme.Text(DesktopTheme.Fit(name, width - 5.5f, 0.42f), new Vector2(left + 0.9f, centreY), 0.42f, Color.white);
 				DesktopTheme.Text(BitText(pin.bitCount), new Vector2(left + width, centreY), 0.4f, RewiredUI.DimText, Anchor.TextCentreRight);
 				top -= LineHeight;
+
+				if (!string.IsNullOrWhiteSpace(pin.Description))
+				{
+					string help = Language.Translate(pin.Description);
+					DesktopTheme.Text(DesktopTheme.Fit(help, width - 1.4f, 0.32f), new Vector2(left + 0.9f, top - 0.32f), 0.32f, RewiredUI.DimText);
+					top -= LineHeight * 0.85f;
+				}
 			}
 
 			if (pins.Length > listed)

@@ -60,6 +60,7 @@ class ChipType:
     SevenSegment, DisplayRGB, DisplayDot, DisplayLED = 7, 8, 9, 10
     Merge_1To4, Merge_1To8, Merge_4To8, Split_4To1, Split_8To4, Split_8To1 = 11, 12, 13, 14, 15, 16
     Key = 23
+    DisplayRGB64 = 31
 
 
 class Desc:
@@ -117,6 +118,9 @@ _add(Desc("DOT DISPLAY", (G * 14, G * 14),
 _add(Desc("RGB DISPLAY", (G * 21, G * 21),
           [("ADDRESS", 0, 8), ("RED", 1, 4), ("GREEN", 2, 4), ("BLUE", 3, 4), ("RESET", 4, 1), ("WRITE", 5, 1), ("REFRESH", 6, 1), ("CLOCK", 7, 1)],
           [("R OUT", 8, 4), ("G OUT", 9, 4), ("B OUT", 10, 4)], ChipType.DisplayRGB))
+_add(Desc("RGB DISPLAY 64", (G * 41, G * 41),
+          [("X", 0, 8), ("Y", 1, 8), ("RED", 2, 4), ("GREEN", 3, 4), ("BLUE", 4, 4), ("RESET", 5, 1), ("WRITE", 6, 1), ("REFRESH", 7, 1), ("CLOCK", 8, 1)],
+          [("R OUT", 9, 4), ("G OUT", 10, 4), ("B OUT", 11, 4)], ChipType.DisplayRGB64))
 _add(Desc("PULSE", (1.0, G * 3), [("IN", 0, 1)], [("PULSE", 1, 1)], ChipType.Pulse))
 _add(Desc("LED", (G * 2, G * 2), [("IN", 0, 1)], [], ChipType.DisplayLED))
 

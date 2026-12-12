@@ -22,6 +22,7 @@ namespace DLS.Game
 		bool faceRight;
 		public float LocalPosY;
 		public string Name;
+		public string Description;
 
 
 		public PinInstance(PinDescription desc, PinAddress address, IMoveable parent, bool isSourcePin)
@@ -29,6 +30,7 @@ namespace DLS.Game
 			this.parent = parent;
 			bitCount = desc.BitCount;
 			Name = desc.Name;
+			Description = desc.Description;
 			Address = address;
 			IsSourcePin = isSourcePin;
 			Colour = desc.Colour;

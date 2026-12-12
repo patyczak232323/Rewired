@@ -38,6 +38,14 @@ namespace DLS.SaveSystem
 			SaveProjectDescription(desc);
 		}
 
+		// Moves a project to a new name without reading it, so a damaged project can be moved too.
+		// The loader takes a project's name from its folder.
+		public static void MoveProjectFolder(string nameOld, string nameNew)
+		{
+			WebStorage.MarkDirty();
+			MoveDirectorySupportingCaseOnlyRename(SavePaths.GetProjectPath(nameOld), SavePaths.GetProjectPath(nameNew));
+		}
+
 		public static void DuplicateProject(string nameOriginal, string nameDuplicate)
 		{
 			WebStorage.MarkDirty();

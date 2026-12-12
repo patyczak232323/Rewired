@@ -141,6 +141,53 @@ namespace DLS.Tests
 		}
 
 		[Test]
+		public void PortOpensOnceTheOtherProgramLetsGoOfTheNumber()
+		{
+			RewiredEngine.Reset();
+			int retry = PortHub.RetryMilliseconds;
+			PortHub.RetryMilliseconds = 20;
+			TcpListener other = new(IPAddress.Loopback, port);
+			other.Start();
+			try
+			{
+				c = new TestCircuit(PortTester(port), TestLibrary.Create());
+				c.Step();
+				Assert.AreEqual("another program uses this number", PortHub.Describe(port));
+				other.Stop();
+				WaitUntil(() => PortHub.Describe(port) == "waiting for a program");
+				Connect();
+			}
+			finally
+			{
+				other.Stop();
+				PortHub.RetryMilliseconds = retry;
+			}
+		}
+
+		[Test]
+		public void TwoChipsOnOneNumberTakeEachByteOnce()
+		{
+			RewiredEngine.Reset();
+			c = new TestCircuit(TwoPortTester(port), TestLibrary.Create());
+			c.Step();
+			program = new TcpClient { ReceiveTimeout = 5000 };
+			program.Connect(IPAddress.Loopback, port);
+			WaitFor("CONNECTED", 1);
+			program.GetStream().Write(new byte[] { 10, 20, 30 }, 0, 3);
+
+			WaitFor("READY", 1);
+			Assert.AreEqual(10u, c.Get("DATA"));
+			Assert.AreEqual(10u, c.Get("DATA2"), "both chips show the same byte");
+
+			c.Set("READ", 1);
+			c.Tick(); // both chips read on the same edge
+			c.Set("CLK", 0);
+			c.Step(5);
+			Assert.AreEqual(20u, c.Get("DATA"), "one edge takes one byte, not one per chip");
+			Assert.AreEqual(20u, c.Get("DATA2"));
+		}
+
+		[Test]
 		public void NewPortChipHasTheDefaultNumber()
 		{
 			SimChip chip = new(BuiltinDescription(), -1, null, Array.Empty<SimChip>());
@@ -168,6 +215,32 @@ namespace DLS.Tests
 
 			ChipDescription tester = b.Build();
 			tester.SubChips[0].InternalData = new[] { (uint)port };
+			return tester;
+		}
+
+		// Two PORT chips on the same number, with their inputs shared.
+		static ChipDescription TwoPortTester(int port)
+		{
+			ChipDescription d = BuiltinDescription();
+			ChipBuilder b = new("TwoPortTester");
+			int first = b.Chip(PortName);
+			int second = b.Chip(PortName);
+			(string name, int index)[] inputs = { ("SEND", PortChip.PinSend), ("WRITE", PortChip.PinWrite), ("READ", PortChip.PinRead), ("CLK", PortChip.PinClock) };
+			foreach ((string name, int index) in inputs)
+			{
+				PinAddress input = b.Input(name, d.InputPins[index].BitCount);
+				b.Wire(input, ChipBuilder.Pin(first, d.InputPins[index].ID));
+				b.Wire(input, ChipBuilder.Pin(second, d.InputPins[index].ID));
+			}
+
+			b.Wire(ChipBuilder.Pin(first, d.OutputPins[PortChip.PinData].ID), b.Output("DATA", PinBitCount.Bit8));
+			b.Wire(ChipBuilder.Pin(second, d.OutputPins[PortChip.PinData].ID), b.Output("DATA2", PinBitCount.Bit8));
+			b.Wire(ChipBuilder.Pin(first, d.OutputPins[PortChip.PinReady].ID), b.Output("READY"));
+			b.Wire(ChipBuilder.Pin(first, d.OutputPins[PortChip.PinConnected].ID), b.Output("CONNECTED"));
+
+			ChipDescription tester = b.Build();
+			tester.SubChips[0].InternalData = new[] { (uint)port };
+			tester.SubChips[1].InternalData = new[] { (uint)port };
 			return tester;
 		}
 

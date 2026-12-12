@@ -22,6 +22,9 @@ namespace DLS.Simulation
 		const int MaxReceivedBytes = 1 << 16;
 		const int MaxBytesToSend = 1 << 20;
 
+		// How long to wait before trying again a number another program holds (tests shorten it).
+		public static int RetryMilliseconds = 1000;
+
 		public static bool IsValidPort(long port) => port is >= MinPort and <= MaxPort;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -61,14 +64,22 @@ namespace DLS.Simulation
 
 		public static bool IsConnected(int port) => Find(port)?.ConnectionCount > 0;
 
-		public static bool TryPeek(int port, out byte value)
+		// The oldest byte that has arrived, and a ticket for it. Several PORT chips can share a
+		// number; the ticket makes sure one byte shown to all of them is taken only once.
+		public static bool TryPeek(int port, out byte value, out uint ticket)
 		{
 			value = 0;
+			ticket = 0;
 			Server server = Find(port);
-			return server != null && server.Received.TryPeek(out value);
+			if (server == null) return false;
+			ticket = server.TakenCount;
+			return server.Received.TryPeek(out value);
 		}
 
-		public static void TakeReceived(int port) => Find(port)?.TakeReceived();
+		public static bool TryPeek(int port, out byte value) => TryPeek(port, out value, out _);
+
+		// Takes the byte that was shown with this ticket, unless it was taken already.
+		public static void TakeReceived(int port, uint ticket) => Find(port)?.TakeReceived(ticket);
 
 		public static void Send(int port, byte value) => Find(port)?.Send(value);
 
@@ -90,31 +101,68 @@ namespace DLS.Simulation
 			public readonly ConcurrentQueue<byte> Received = new();
 			public volatile string Error;
 
-			readonly TcpListener listener;
+			readonly int port;
+			TcpListener listener;
 			readonly List<Connection> connections = new();
 			volatile int connectionCount;
 			volatile bool closed;
 			int receivedCount;
+			uint takenCount; // bytes taken so far; only the simulation changes it
 
 			public int ConnectionCount => connectionCount;
+			public uint TakenCount => takenCount;
+
 
 			public Server(int port)
 			{
+				this.port = port;
 				if (!Supported) return;
+				if (TryListen()) StartThread("Port " + port, AcceptLoop);
+				else StartThread("Port " + port, WaitForNumberThenAccept);
+			}
 
+			bool TryListen()
+			{
+				TcpListener next = new(IPAddress.Loopback, port);
 				try
 				{
-					listener = new TcpListener(IPAddress.Loopback, port);
-					listener.Start();
+					next.Start();
 				}
 				catch (SocketException)
 				{
-					listener = null;
 					Error = "another program uses this number";
-					return;
+					return false;
 				}
 
-				StartThread("Port " + port, AcceptLoop);
+				lock (connections)
+				{
+					if (closed)
+					{
+						next.Stop();
+						return false;
+					}
+
+					listener = next;
+				}
+
+				Error = null;
+				return true;
+			}
+
+			// The number was taken when the circuit started: keep trying, so the port opens as
+			// soon as the other program lets go of it.
+			void WaitForNumberThenAccept()
+			{
+				while (!closed)
+				{
+					Thread.Sleep(RetryMilliseconds);
+					if (closed) return;
+					if (TryListen())
+					{
+						AcceptLoop();
+						return;
+					}
+				}
 			}
 
 			void AcceptLoop()
@@ -128,6 +176,13 @@ namespace DLS.Simulation
 						Connection connection = new(this, client);
 						lock (connections)
 						{
+							if (closed)
+							{
+								// Closed while this program was connecting.
+								client.Close();
+								return;
+							}
+
 							connections.Add(connection);
 							connectionCount = connections.Count;
 						}
@@ -151,9 +206,12 @@ namespace DLS.Simulation
 				}
 			}
 
-			public void TakeReceived()
+			public void TakeReceived(uint ticket)
 			{
-				if (Received.TryDequeue(out _)) Interlocked.Decrement(ref receivedCount);
+				if (ticket != takenCount) return; // another PORT chip on this number took it
+				if (!Received.TryDequeue(out _)) return;
+				takenCount++;
+				Interlocked.Decrement(ref receivedCount);
 			}
 
 			void AddReceived(byte value)
@@ -176,10 +234,10 @@ namespace DLS.Simulation
 
 			public void Close()
 			{
-				closed = true;
-				listener?.Stop();
 				lock (connections)
 				{
+					closed = true;
+					listener?.Stop();
 					foreach (Connection connection in connections) connection.Close();
 					connections.Clear();
 					connectionCount = 0;

@@ -303,7 +303,7 @@ namespace DLS.Graphics
 
 			if (!any)
 			{
-				DesktopTheme.Text("None yet. Start one with NEW PROJECT, or look into an example.", topLeft + new Vector2(1.2f, -1.4f), 0.56f, RewiredUI.DimText);
+				DesktopTheme.Text("None yet. Start one with New project, or look into an example.", topLeft + new Vector2(1.2f, -1.4f), 0.56f, RewiredUI.DimText);
 				UI.OverridePreviousBounds(Bounds2D.CreateFromTopLeftAndSize(topLeft, new Vector2(width, 2.6f)));
 				topLeft.y -= 2.6f;
 			}
@@ -457,7 +457,7 @@ namespace DLS.Graphics
 		static void DrawSimulationSetting(WheelSelectorTheme wheel, string[] devices, Vector2 pos, Vector2 size)
 		{
 			string[] options = new string[devices.Length * 2 + 1];
-			options[0] = simulationDevices is { IsCompleted: true } && devices.Length == 0 ? $"CPU ({GpuSimulator.NoDeviceReason})" : "CPU";
+			options[0] = "CPU";
 			for (int i = 0; i < devices.Length; i++)
 			{
 				string name = ShortDeviceName(devices[i]);
@@ -472,6 +472,14 @@ namespace DLS.Graphics
 			if (chosen == current) return;
 			EditedAppSettings.GpuSimulationDevice = chosen == 0 ? string.Empty : devices[(chosen - 1) / 2];
 			EditedAppSettings.GpuSimulationMode = (int)(chosen % 2 == 0 ? GpuMode.EveryGate : GpuMode.Auto);
+		}
+
+		// Why no graphics card can simulate, in words for the player: the driver's own message can
+		// be long and technical (it is in the log).
+		static string NoCardReason()
+		{
+			string reason = GpuSimulator.NoDeviceReason;
+			return reason is "no graphics card with Vulkan" or "no Vulkan driver" or "not on this platform" ? reason : "Vulkan did not start";
 		}
 
 		static string ShortDeviceName(string name)
@@ -561,7 +569,8 @@ namespace DLS.Graphics
 			int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, control, wheelSize, wheel, Anchor.CentreRight, enabled: gpuAvailable);
 			if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
 
-			control = Row("Simulation", "On the processor or, experimentally, a graphics card.");
+			bool noCard = simulationDevices is { IsCompleted: true } && devices.Length == 0;
+			control = Row("Simulation", noCard ? "Only on the processor here: " + NoCardReason() + "." : "On the processor or, experimentally, a graphics card.");
 			DrawSimulationSetting(wheel, devices, control, wheelSize);
 
 			if (devices.Length > 0)

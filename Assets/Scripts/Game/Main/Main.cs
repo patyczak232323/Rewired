@@ -34,10 +34,12 @@ namespace DLS.Game
 			InstallBundledProjects();
 			if (!ActiveAppSettings.DisableUpdateCheck) AppUpdater.Check();
 			Main.audioState = audioState;
+			SpeedTest.StartFromCommandLine();
 		}
 
 		// Copies the example projects that come with Rewired (Assets/Resources/BundledProjects)
-		// into the projects folder the first time this version runs.
+		// into the projects folder the first time this version runs, and brings examples from an
+		// older version up to date (see BundledProjectInstaller.Update).
 		static void InstallBundledProjects()
 		{
 			List<string> installed = new(ActiveAppSettings.InstalledBundledProjects ?? Array.Empty<string>());
@@ -45,17 +47,45 @@ namespace DLS.Game
 
 			foreach (string name in BundledProjectInstaller.ProjectNames)
 			{
-				if (installed.Contains(name)) continue;
-				if (!InstallBundledProject(name)) continue;
+				try
+				{
+					if (!ReadBundledProject(name, out string project, out string[] chips, out (string, string)[] programs)) continue;
+					string stamp = BundledProjectInstaller.Stamp(project, chips, programs);
+					string had = BundledProjectInstaller.InstalledStamp(installed, name);
+					if (had == stamp) continue;
 
-				installed.Add(name);
-				changed = true;
+					if (had == null) BundledProjectInstaller.Install(name, project, chips, programs);
+					else
+					{
+						string kept = BundledProjectInstaller.Update(name, project, chips, programs, Language.IsPolish ? "stary" : "old");
+						if (kept != null) Debug.Log($"Example '{name}' updated; the changed copy is now '{kept}'.");
+					}
+
+					installed.RemoveAll(entry => entry == name || entry.StartsWith(name + "@", StringComparison.Ordinal));
+					installed.Add(BundledProjectInstaller.Entry(name, stamp));
+					changed = true;
+				}
+				catch (Exception e)
+				{
+					Debug.LogWarning($"Could not install the example project '{name}': {e.Message}");
+				}
 			}
 
 			if (!changed) return;
 			AppSettings settings = ActiveAppSettings;
 			settings.InstalledBundledProjects = installed.ToArray();
 			SaveAppSettings(settings);
+		}
+
+		static bool ReadBundledProject(string name, out string project, out string[] chips, out (string, string)[] programs)
+		{
+			string folder = $"{BundledProjectInstaller.ResourcesFolder}/{name}";
+			TextAsset projectAsset = Resources.Load<TextAsset>($"{folder}/ProjectDescription");
+			project = projectAsset?.text;
+			chips = Resources.LoadAll<TextAsset>($"{folder}/Chips").Select(c => c.text).ToArray();
+			// Unity drops the extension of a text asset; the programs are all .txt files
+			programs = Resources.LoadAll<TextAsset>($"{folder}/Programs").Select(p => (p.name + ".txt", p.text)).ToArray();
+			return project != null;
 		}
 
 		// Copies one example project into the projects folder, unless a project of that name is
@@ -65,14 +95,8 @@ namespace DLS.Game
 		{
 			try
 			{
-				string folder = $"{BundledProjectInstaller.ResourcesFolder}/{name}";
-				TextAsset project = Resources.Load<TextAsset>($"{folder}/ProjectDescription");
-				if (project == null) return false;
-
-				TextAsset[] chips = Resources.LoadAll<TextAsset>($"{folder}/Chips");
-				// Unity drops the extension of a text asset; the programs are all .txt files
-				TextAsset[] programs = Resources.LoadAll<TextAsset>($"{folder}/Programs");
-				BundledProjectInstaller.Install(name, project.text, chips.Select(c => c.text), programs.Select(p => (p.name + ".txt", p.text)));
+				if (!ReadBundledProject(name, out string project, out string[] chips, out (string, string)[] programs)) return false;
+				BundledProjectInstaller.Install(name, project, chips, programs);
 				return true;
 			}
 			catch (Exception e)
@@ -106,6 +130,7 @@ namespace DLS.Game
 			UIDrawer.Draw();
 
 			AppUpdater.Update();
+			SpeedTest.UpdateCommandLine();
 			HandleGlobalInput();
 		}
 
@@ -124,8 +149,9 @@ namespace DLS.Game
 			// the picture no longer follows the screen when the phone turns.
 			if (!Application.isMobilePlatform)
 			{
-				int width = newSettings.fullscreenMode is FullScreenMode.Windowed ? newSettings.ResolutionX : FullScreenResolution.x;
-				int height = newSettings.fullscreenMode is FullScreenMode.Windowed ? newSettings.ResolutionY : FullScreenResolution.y;
+				(int width, int height) = newSettings.fullscreenMode is FullScreenMode.Windowed
+					? AppSettings.WindowSizeThatFits(newSettings.ResolutionX, newSettings.ResolutionY, FullScreenResolution.x, FullScreenResolution.y)
+					: (FullScreenResolution.x, FullScreenResolution.y);
 				Screen.SetResolution(width, height, newSettings.fullscreenMode);
 			}
 
