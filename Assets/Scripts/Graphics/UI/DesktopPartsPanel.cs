@@ -15,7 +15,10 @@ namespace DLS.Graphics
 	{
 		const float HeaderHeight = 2.8f;
 		static float SectionHeight => 2.1f * DesktopTheme.RowZoom;
-		static float RowHeight => 2.6f * DesktopTheme.RowZoom;
+		// One line a chip, so about twice as many fit; what a chip does is shown in the strip at the
+		// bottom of the panel for the chip under the mouse.
+		static float RowHeight => 1.75f * DesktopTheme.RowZoom;
+		static float InfoHeight => 3.6f * DesktopTheme.RowZoom;
 		const float RowGap = 0.15f;
 		const float Pad = 0.35f;
 		const float DragThreshold = 0.8f;
@@ -117,11 +120,13 @@ namespace DLS.Graphics
 			{
 				DrawHeader(panel);
 
-				Rect list = Rect.MinMaxRect(panel.xMin + Pad, panel.yMin + Pad, panel.xMax - Pad, panel.yMax - HeaderHeight);
+				Rect list = Rect.MinMaxRect(panel.xMin + Pad, panel.yMin + Pad + InfoHeight + 0.5f, panel.xMax - Pad, panel.yMax - HeaderHeight);
 				CollectRows(project);
 				LayOut(list);
 				if (!inOtherMenu && !ContextMenu.HasFocus()) HandleInput(project, list);
+				infoChip = null;
 				DrawRows(project, list);
+				DrawInfo(project, Rect.MinMaxRect(panel.xMin + Pad, panel.yMin + Pad, panel.xMax - Pad, panel.yMin + Pad + InfoHeight));
 			}
 		}
 
@@ -262,6 +267,8 @@ namespace DLS.Graphics
 		}
 
 		static float laidOutHeight;
+		// The chip the info strip is about this frame: the one under the mouse, else the one being placed.
+		static string infoChip;
 
 		static float ContentHeight() => laidOutHeight;
 
@@ -414,7 +421,7 @@ namespace DLS.Graphics
 			// A hint that the list continues below.
 			if (contentHeight - scroll > list.height + 0.1f)
 			{
-				UI.DrawPanel(new Vector2(list.center.x, list.yMin), new Vector2(list.width, 0.18f), RewiredUI.Accent * 0.8f, Anchor.CentreBottom);
+				UI.DrawPanel(new Vector2(list.center.x, list.yMin - 0.1f), new Vector2(list.width, 0.18f), RewiredUI.Accent * 0.8f, Anchor.CentreTop); // under the list, not over its last row
 			}
 		}
 
@@ -453,20 +460,51 @@ namespace DLS.Graphics
 			bool armed = name == armedChip && (project.controller.IsPlacingElements || dragPlacing);
 			bool canAdd = project.ViewedChip.CanAddSubchip(name);
 			bool pressed = name == pressedChip && InputHelper.IsMouseHeld(MouseButton.Left);
+			if (hovered) infoChip = name;
 
 			Color bg = armed ? RewiredUI.Accent : pressed ? ColHelper.MakeCol255(64, 71, 90) : hovered && canAdd ? ColHelper.MakeCol255(50, 56, 71) : MobileTheme.CardCol;
 			UI.DrawRoundedPanel(topLeft, new Vector2(width, RowHeight), bg, Anchor.TopLeft);
 			Bounds2D card = UI.PrevBounds;
 
+			// A small block in the chip's own colour, as it looks on the board.
+			const float swatchWidth = 0.9f;
+			float swatchHeight = RowHeight - 0.6f;
 			if (project.chipLibrary.TryGetChipDescription(name, out ChipDescription description))
 			{
-				UI.DrawPanel(card.TopLeft, new Vector2(0.28f, RowHeight), description.Colour, Anchor.TopLeft);
+				Color swatch = canAdd ? description.Colour : Color.Lerp(description.Colour, MobileTheme.CardCol, 0.6f);
+				// An edge, so that dark chips (CLOCK, KEY, the pins) still show their block.
+				const float edge = 0.08f;
+				UI.DrawRoundedPanel(new Vector2(card.Left + 0.45f - edge, card.Centre.y), new Vector2(swatchWidth + edge * 2, swatchHeight + edge * 2), ColHelper.MakeCol255(92, 100, 122), Anchor.CentreLeft);
+				UI.DrawRoundedPanel(new Vector2(card.Left + 0.45f, card.Centre.y), new Vector2(swatchWidth, swatchHeight), swatch, Anchor.CentreLeft);
 			}
 
 			Color nameCol = canAdd ? Color.white : RewiredUI.DimText;
-			string about = canAdd ? MobilePalette.Describe(project, name) : ChipDescription.NameMatch(name, project.ActiveDevChipName) ? "open now" : "uses the open chip";
-			DesktopTheme.Text(DesktopTheme.Fit(name, width - 1.4f, 0.52f, true), new Vector2(card.Left + 0.85f, card.Centre.y + 0.45f * DesktopTheme.RowZoom), 0.52f, nameCol, Anchor.TextCentreLeft, true);
-			DesktopTheme.Text(DesktopTheme.Fit(about, width - 1.4f, 0.4f), new Vector2(card.Left + 0.85f, card.Centre.y - 0.6f * DesktopTheme.RowZoom), 0.4f, armed ? Color.white : RewiredUI.DimText);
+			float textLeft = card.Left + 0.45f + swatchWidth + 0.55f;
+			DesktopTheme.Text(DesktopTheme.Fit(name, card.Right - textLeft - 0.4f, 0.5f, true), new Vector2(textLeft, card.Centre.y), 0.5f, nameCol, Anchor.TextCentreLeft, true);
+		}
+
+		// What the chip under the mouse (or the one being placed) is and does, in full.
+		static void DrawInfo(Project project, Rect area)
+		{
+			UI.DrawLine(new Vector2(area.xMin, area.yMax - 0.1f), new Vector2(area.xMax, area.yMax - 0.1f), 0.05f, MobileTheme.LineCol);
+			string name = infoChip ?? (project.controller.IsPlacingElements || dragPlacing ? armedChip : null);
+			float left = area.xMin + 0.4f;
+			float top = area.yMax - 0.55f;
+			int charsPerLine = Mathf.Max(12, (int)((area.width - 0.8f) / Mathf.Max(0.01f, DesktopTheme.TextWidth("M", 0.4f))));
+
+			if (name == null || !project.chipLibrary.TryGetChipDescription(name, out ChipDescription description))
+			{
+				string hint = UI.LineBreakByCharCount("Point at a part to see what it does. Drag it onto the board, or click it and then the board.", charsPerLine);
+				DesktopTheme.Text(hint.TrimEnd('\n'), new Vector2(left, top), 0.4f, RewiredUI.DimText, Anchor.TopLeft);
+				return;
+			}
+
+			DesktopTheme.Text(DesktopTheme.Fit(name, area.width - 0.8f, 0.48f, true), new Vector2(left, top - 0.3f), 0.48f, Color.white, Anchor.TextCentreLeft, true);
+			bool canAdd = project.ViewedChip.CanAddSubchip(name);
+			string about = canAdd ? MobilePalette.Describe(project, name) : ChipDescription.NameMatch(name, project.ActiveDevChipName) ? "open now: it cannot go inside itself" : "uses the open chip, so it cannot go inside it";
+			string pins = $"{description.InputPins.Length} in, {description.OutputPins.Length} out";
+			string text = string.IsNullOrEmpty(about) ? pins : UI.LineBreakByCharCount(about, charsPerLine).TrimEnd('\n') + "\n" + pins;
+			DesktopTheme.Text(text, new Vector2(left, top - 0.95f), 0.4f, RewiredUI.DimText, Anchor.TopLeft);
 		}
 	}
 }
