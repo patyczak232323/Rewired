@@ -176,7 +176,34 @@ namespace DLS.Description
 			}
 
 			settings.KeyBindings = normalized.ToArray();
+
+			// Settings edited by hand, or from a damaged file: a window must have a size and a mode.
+			if (settings.ResolutionX < MinWindowWidth || settings.ResolutionY < MinWindowHeight)
+			{
+				settings.ResolutionX = 1920;
+				settings.ResolutionY = 1080;
+			}
+
+			if (!Enum.IsDefined(typeof(FullScreenMode), settings.fullscreenMode)) settings.fullscreenMode = FullScreenMode.FullScreenWindow;
+			if (settings.Language is < 0 or > 2) settings.Language = 0;
 			return settings;
+		}
+
+		public const int MinWindowWidth = 640;
+		public const int MinWindowHeight = 360;
+
+		// A window size that fits on a screen of the given size: a window chosen on a bigger screen,
+		// or bigger than this one, is made smaller, keeping its shape, so its edges can be reached.
+		// A screen size of 0 (not known) leaves the size as it is.
+		public static (int width, int height) WindowSizeThatFits(int width, int height, int screenWidth, int screenHeight)
+		{
+			if (screenWidth <= 0 || screenHeight <= 0) return (width, height);
+			// Room for the title bar and the task bar.
+			float roomX = screenWidth * 0.95f, roomY = screenHeight * 0.9f;
+			if (width <= roomX && height <= roomY) return (width, height);
+
+			float scale = Math.Min(roomX / width, roomY / height);
+			return (Math.Max(MinWindowWidth, (int)(width * scale)), Math.Max(MinWindowHeight, (int)(height * scale)));
 		}
 
 		static bool ContainsAction(ShortcutBinding[] bindings, ShortcutAction action)

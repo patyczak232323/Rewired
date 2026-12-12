@@ -149,8 +149,9 @@ namespace DLS.Game
 			// the picture no longer follows the screen when the phone turns.
 			if (!Application.isMobilePlatform)
 			{
-				int width = newSettings.fullscreenMode is FullScreenMode.Windowed ? newSettings.ResolutionX : FullScreenResolution.x;
-				int height = newSettings.fullscreenMode is FullScreenMode.Windowed ? newSettings.ResolutionY : FullScreenResolution.y;
+				(int width, int height) = newSettings.fullscreenMode is FullScreenMode.Windowed
+					? AppSettings.WindowSizeThatFits(newSettings.ResolutionX, newSettings.ResolutionY, FullScreenResolution.x, FullScreenResolution.y)
+					: (FullScreenResolution.x, FullScreenResolution.y);
 				Screen.SetResolution(width, height, newSettings.fullscreenMode);
 			}
 
