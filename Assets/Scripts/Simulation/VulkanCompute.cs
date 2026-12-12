@@ -57,6 +57,20 @@ namespace DLS.Simulation
 			}
 		}
 
+		// One pass of a run: the program with its constant 1 set to Constant, in Groups work groups.
+		// Outside REWIRED_VULKAN: GpuSweepEngine builds runs on every platform (Android, WebGL).
+		public readonly struct Pass
+		{
+			public readonly int Constant;
+			public readonly int Groups;
+
+			public Pass(int constant, int groups = 1)
+			{
+				Constant = constant;
+				Groups = groups;
+			}
+		}
+
 #if REWIRED_VULKAN
 		// ---- Vulkan's structures (vulkan_core.h) ----
 		[StructLayout(LayoutKind.Sequential)] struct ApplicationInfo { public int Type; public IntPtr Next; public IntPtr Name; public uint Version; public IntPtr Engine; public uint EngineVersion; public uint ApiVersion; }
@@ -339,19 +353,6 @@ namespace DLS.Simulation
 			{
 				foreach (IntPtr block in blocks) Marshal.FreeHGlobal(block);
 				blocks.Clear();
-			}
-		}
-
-		// One pass of a run: the program with its constant 1 set to Constant, in Groups work groups.
-		public readonly struct Pass
-		{
-			public readonly int Constant;
-			public readonly int Groups;
-
-			public Pass(int constant, int groups = 1)
-			{
-				Constant = constant;
-				Groups = groups;
 			}
 		}
 
