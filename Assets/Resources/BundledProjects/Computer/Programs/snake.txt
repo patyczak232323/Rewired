@@ -184,74 +184,80 @@ B08C    ; 114          OUT GOLEFT
 3001    ; 115          SUB 1
 9102    ; 116          ST [HX]
 ;
-1103    ; 117  moved:  LD [HY]             ; what is there?
-B040    ; 118          OUT SETY
-1102    ; 119          LD [HX]
-7002    ; 120          IN 2
-D08C    ; 121          JZ head
-8030    ; 122          CMP FOODCOLOUR
-E0B5    ; 123          JNZ dead
-1001    ; 124          LD 1                ; food: grow and add a point
-910C    ; 125          ST [ATE]
-1106    ; 126          LD [GROW]
-2003    ; 127          ADD GROWBY
-9106    ; 128          ST [GROW]
-1107    ; 129          LD [SCORE]
-2001    ; 130          ADD 1
-9107    ; 131          ST [SCORE]
-400F    ; 132          AND 0x0F
-800A    ; 133          CMP 10
-E08A    ; 134          JNZ shown
-1107    ; 135          LD [SCORE]
-2006    ; 136          ADD 6
-9107    ; 137          ST [SCORE]
-1107    ; 138  shown:  LD [SCORE]
-B000    ; 139          OUT 0
-1102    ; 140  head:   LD [HX]             ; draw the new head (Y is still its row)
-B088    ; 141          OUT GORIGHT
+1106    ; 117  moved:  LD [GROW]           ; the tail first, so the head may take the cell the tail leaves
+D07A    ; 118          JZ erase
+3001    ; 119          SUB 1               ; growing: the tail stays where it is
+9106    ; 120          ST [GROW]
+C097    ; 121          JMP check
+1105    ; 122  erase:  LD [TY]             ; not growing: the tail follows its shade of green
+B040    ; 123          OUT SETY
+1104    ; 124          LD [TX]
+7002    ; 125          IN 2
+4005    ; 126          AND 5
+9109    ; 127          ST [T0]
+1104    ; 128          LD [TX]
+B080    ; 129          OUT BLACK
+1109    ; 130          LD [T0]
+D08C    ; 131          JZ tright
+8001    ; 132          CMP 1
+D090    ; 133          JZ tup
+8004    ; 134          CMP 4
+D094    ; 135          JZ tleft
+1105    ; 136          LD [TY]
+3001    ; 137          SUB 1
+9105    ; 138          ST [TY]
+C097    ; 139          JMP check
+1104    ; 140  tright: LD [TX]
+2001    ; 141          ADD 1
+9104    ; 142          ST [TX]
+C097    ; 143          JMP check
+1105    ; 144  tup:    LD [TY]
+2001    ; 145          ADD 1
+9105    ; 146          ST [TY]
+C097    ; 147          JMP check
+1104    ; 148  tleft:  LD [TX]
+3001    ; 149          SUB 1
+9104    ; 150          ST [TX]
 ;
-1106    ; 142          LD [GROW]           ; growing: the tail stays where it is
-D093    ; 143          JZ erase
-3001    ; 144          SUB 1
-9106    ; 145          ST [GROW]
-C0B0    ; 146          JMP tail
-1105    ; 147  erase:  LD [TY]             ; not growing: the tail follows its shade of green
-B040    ; 148          OUT SETY
-1104    ; 149          LD [TX]
-7002    ; 150          IN 2
-4005    ; 151          AND 5
-9109    ; 152          ST [T0]
-1104    ; 153          LD [TX]
-B080    ; 154          OUT BLACK
-1109    ; 155          LD [T0]
-D0A5    ; 156          JZ tright
-8001    ; 157          CMP 1
-D0A9    ; 158          JZ tup
-8004    ; 159          CMP 4
-D0AD    ; 160          JZ tleft
-1105    ; 161          LD [TY]
-3001    ; 162          SUB 1
-9105    ; 163          ST [TY]
-C0B0    ; 164          JMP tail
-1104    ; 165  tright: LD [TX]
-2001    ; 166          ADD 1
-9104    ; 167          ST [TX]
-C0B0    ; 168          JMP tail
-1105    ; 169  tup:    LD [TY]
-2001    ; 170          ADD 1
-9105    ; 171          ST [TY]
-C0B0    ; 172          JMP tail
-1104    ; 173  tleft:  LD [TX]
-3001    ; 174          SUB 1
-9104    ; 175          ST [TX]
-110C    ; 176  tail:   LD [ATE]
-D039    ; 177          JZ loop
-1000    ; 178          LD 0
-910C    ; 179          ST [ATE]
-C02E    ; 180          JMP newfood
+1103    ; 151  check:  LD [HY]             ; what is where the head goes?
+B040    ; 152          OUT SETY
+1102    ; 153          LD [HX]
+7002    ; 154          IN 2
+D0B2    ; 155          JZ head
+8030    ; 156          CMP FOODCOLOUR
+E0BB    ; 157          JNZ dead
+1001    ; 158          LD 1                ; food: grow and add a point
+910C    ; 159          ST [ATE]
+1106    ; 160          LD [GROW]
+2003    ; 161          ADD GROWBY
+9106    ; 162          ST [GROW]
+1107    ; 163          LD [SCORE]
+2001    ; 164          ADD 1
+9107    ; 165          ST [SCORE]
+400F    ; 166          AND 0x0F
+800A    ; 167          CMP 10
+E0B0    ; 168          JNZ shown
+1107    ; 169          LD [SCORE]
+2006    ; 170          ADD 6
+9107    ; 171          ST [SCORE]
+80A0    ; 172          CMP 0xA0            ; two digits: the score stops at 99
+E0B0    ; 173          JNZ shown
+1099    ; 174          LD 0x99
+9107    ; 175          ST [SCORE]
+1107    ; 176  shown:  LD [SCORE]
+B000    ; 177          OUT 0
+1103    ; 178  head:   LD [HY]             ; draw the new head
+B040    ; 179          OUT SETY
+1102    ; 180          LD [HX]
+B088    ; 181          OUT GORIGHT
+110C    ; 182          LD [ATE]
+D039    ; 183          JZ loop
+1000    ; 184          LD 0
+910C    ; 185          ST [ATE]
+C02E    ; 186          JMP newfood
 ;
-7000    ; 181  dead:   IN 0                ; crashed: wait for a key, then start again
-E0B5    ; 182          JNZ dead
-7000    ; 183  dead2:  IN 0
-D0B7    ; 184          JZ dead2
-C000    ; 185          JMP start
+7000    ; 187  dead:   IN 0                ; crashed: wait for a key, then start again
+E0BB    ; 188          JNZ dead
+7000    ; 189  dead2:  IN 0
+D0BD    ; 190          JZ dead2
+C000    ; 191          JMP start

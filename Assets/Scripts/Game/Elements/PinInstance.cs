@@ -24,6 +24,13 @@ namespace DLS.Game
 		public string Name;
 		public string Description;
 
+		// What to show for the pin: its own description, or for an input or output of the chip
+		// being edited that has none yet, what such a pin is (the same words as on IN-1 and OUT-1).
+		public string HelpText =>
+			!string.IsNullOrWhiteSpace(Description) ? Description :
+			parent is DevPinInstance devPin ? (devPin.IsInputPin ? "Circuit input: you set the value, the rest of the circuit reads it." : "Circuit output: shows the value the circuit computed.") :
+			null;
+
 
 		public PinInstance(PinDescription desc, PinAddress address, IMoveable parent, bool isSourcePin)
 		{

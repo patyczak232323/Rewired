@@ -306,6 +306,58 @@ namespace DLS.Tests
 			});
 		}
 
+		// The address of a label, from the comments of the program file ("1018 ;  57  loop: ...").
+		static int Label(string name) => int.Parse(System.Text.RegularExpressions.Regex.Match(SnakeSource, $@";\s+(\d+)\s+{name}:").Groups[1].Value);
+
+		// A snake of four going round a square: the head goes into the cell the tail leaves at
+		// the same step, which is allowed (it used to be taken for a crash).
+		[Test]
+		public void TheHeadMayTakeTheCellTheTailLeaves()
+		{
+			C8.Model m = new(C8.Assemble(SnakeAssembly)) { Random = 20 };
+			int loop = Label("loop");
+			for (int i = 0; i < 20000 && m.Pc != loop; i++) m.Step();
+			Assert.AreEqual(loop, m.Pc, "the game should be set up");
+
+			// Away from the snake the game made: tail (10,10) -> (11,10) -> (11,11) -> head (10,11).
+			foreach (int a in Enumerable.Range(0, 4096).Where(a => IsSnake(m.Screen[a]))) m.Screen[a] = 0;
+			const byte right = 0x08, up = 0x09, left = 0x0C;
+			m.Screen[C8.Model.Pixel(10, 10)] = right;
+			m.Screen[C8.Model.Pixel(11, 10)] = up;
+			m.Screen[C8.Model.Pixel(11, 11)] = left;
+			m.Screen[C8.Model.Pixel(10, 11)] = right;
+			const int dir = 0, next = 1, hx = 2, hy = 3, tx = 4, ty = 5, grow = 6;
+			m.Ram[dir] = 5; // down
+			m.Ram[next] = 5;
+			(m.Ram[hx], m.Ram[hy], m.Ram[tx], m.Ram[ty], m.Ram[grow]) = ((byte)10, (byte)11, (byte)10, (byte)10, (byte)0);
+
+			// Two steps down, to a whole step (not half of one): the head below where the tail was.
+			for (int i = 0; i < 5000 && !(m.Pc == loop && m.Ram[hy] == 9); i++) m.Step();
+
+			Assert.AreEqual(loop, m.Pc);
+			Assert.AreEqual(9, m.Ram[hy], "the snake went on down instead of crashing into where its tail was");
+			Assert.AreEqual(4, Enumerable.Range(0, 4096).Count(a => IsSnake(m.Screen[a])), "and is still four long");
+		}
+
+		// The score has two digits: after 99 it stays 99 instead of showing a broken digit.
+		[Test]
+		public void TheScoreStopsAt99()
+		{
+			C8.Model m = new(C8.Assemble(SnakeAssembly)) { Random = 20 };
+			int loop = Label("loop");
+			for (int i = 0; i < 20000 && m.Pc != loop; i++) m.Step();
+			const int hx = 2, hy = 3, score = 7;
+			foreach (int start in new[] { 0x98, 0x99 })
+			{
+				m.Ram[score] = (byte)start;
+				m.Screen[C8.Model.Pixel(m.Ram[hx] + 1, m.Ram[hy])] = (byte)Red; // food right in front
+				for (int i = 0; i < 2000 && m.Ram[score] == start; i++) m.Step();
+				for (int i = 0; i < 2000 && m.Pc != loop; i++) m.Step();
+				Assert.AreEqual(0x99, m.Ram[score]);
+				Assert.AreEqual(0x99, m.Score, "the score display");
+			}
+		}
+
 		// The program file holds the assembly as comments; take it back out.
 		static string SnakeAssembly =>
 			string.Join("\n", SnakeSource.Split('\n')

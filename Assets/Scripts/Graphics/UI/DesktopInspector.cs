@@ -271,9 +271,9 @@ namespace DLS.Graphics
 				DesktopTheme.Text(BitText(pin.bitCount), new Vector2(left + width, centreY), 0.4f, RewiredUI.DimText, Anchor.TextCentreRight);
 				top -= LineHeight;
 
-				if (!string.IsNullOrWhiteSpace(pin.Description))
+				if (!string.IsNullOrWhiteSpace(pin.HelpText))
 				{
-					string help = Language.Translate(pin.Description);
+					string help = Language.Translate(pin.HelpText);
 					DesktopTheme.Text(DesktopTheme.Fit(help, width - 1.4f, 0.32f), new Vector2(left + 0.9f, top - 0.32f), 0.32f, RewiredUI.DimText);
 					top -= LineHeight * 0.85f;
 				}
