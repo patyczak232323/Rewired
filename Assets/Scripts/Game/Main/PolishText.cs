@@ -590,6 +590,9 @@ A name cannot end with a space or a dot. = Nazwa nie może kończyć się spacj�
 This name is reserved by the system. = Tej nazwy zabrania system.
 A built-in part already has this name. = Tak nazywa się już wbudowana część.
 Another chip already has this name. = Inny układ ma już tę nazwę.
+Point at a part to see what it does. Drag it onto the board, or click it and then the board. = Najedź na część, żeby zobaczyć, co robi. Przeciągnij ją na planszę albo kliknij ją, a potem planszę.
+open now: it cannot go inside itself = otwarty: nie wejdzie sam w siebie
+uses the open chip, so it cannot go inside it = używa otwartego układu, więc nie może do niego wejść
 
 ";
 	}
