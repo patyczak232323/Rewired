@@ -34,6 +34,7 @@ namespace DLS.Game
 			InstallBundledProjects();
 			if (!ActiveAppSettings.DisableUpdateCheck) AppUpdater.Check();
 			Main.audioState = audioState;
+			SpeedTest.StartFromCommandLine();
 		}
 
 		// Copies the example projects that come with Rewired (Assets/Resources/BundledProjects)
@@ -106,6 +107,7 @@ namespace DLS.Game
 			UIDrawer.Draw();
 
 			AppUpdater.Update();
+			SpeedTest.UpdateCommandLine();
 			HandleGlobalInput();
 		}
 
