@@ -93,6 +93,7 @@ namespace DLS.Tests
 			public readonly TestCircuit Core;
 			public readonly byte[] Memory = new byte[256];
 			public int Writes;
+			bool resetting;
 
 			public Board(string program)
 			{
@@ -101,14 +102,18 @@ namespace DLS.Tests
 				Array.Copy(code, Memory, code.Length);
 				Core = new TestCircuit(chips.Single(c => c.Name == "Core8"), library);
 				Core.Set("RESET", 1);
+				resetting = true;
 				Tick();
+				resetting = false;
 				Core.Set("RESET", 0);
 			}
 
 			public uint Get(string name) => Core.Get(name);
 
 			// One clock cycle (one step of an instruction): the memory answers ADDR and, on the
-			// rising edge, stores DATA_OUT if WE is set.
+			// rising edge, stores DATA_OUT if WE is set. Not while RESET is held: the core powers
+			// up in a random state, WE can be set until the reset reaches the step counter, and a
+			// write then would overwrite the program at a random address.
 			public void Tick()
 			{
 				Core.Set("CLK", 0);
@@ -122,7 +127,7 @@ namespace DLS.Tests
 
 				Core.Set("CLK", 1);
 				Core.Step();
-				if (write)
+				if (write && !resetting)
 				{
 					Memory[address] = (byte)data;
 					Writes++;
