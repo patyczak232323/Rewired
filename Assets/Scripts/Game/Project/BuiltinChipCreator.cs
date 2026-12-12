@@ -13,7 +13,7 @@ namespace DLS.Game
 
 		public static ChipDescription[] CreateAllBuiltinChipDescriptions()
 		{
-			return new[]
+			ChipDescription[] descriptions = new[]
 			{
 				// ---- I/O Pins ----
 				CreateInputOrOutputPin(ChipType.In_1Bit),
@@ -56,6 +56,10 @@ namespace DLS.Game
 				// ---- Talking to programs ----
 				CreatePort()
 			};
+
+			foreach (ChipDescription description in descriptions) BuiltinPinHelp.Fill(description);
+
+			return descriptions;
 		}
 
 		static ChipDescription CreateNand()
@@ -459,14 +463,15 @@ namespace DLS.Game
 			};
 		}
 
-		static PinDescription CreatePinDescription(string name, int id, PinBitCount bitCount = PinBitCount.Bit1) =>
+		static PinDescription CreatePinDescription(string name, int id, PinBitCount bitCount = PinBitCount.Bit1, string description = null) =>
 			new(
 				name,
 				id,
 				Vector2.zero,
 				bitCount,
 				PinColour.Red,
-				PinValueDisplayMode.Off
+				PinValueDisplayMode.Off,
+				description
 			);
 
 		static float CalculateGridSnappedWidth(float desiredWidth) =>

@@ -283,6 +283,14 @@ namespace DLS.Graphics
 					Draw.StartLayer(Vector2.zero, 1, false);
 					DrawPinLabel(highlightedPin);
 				}
+
+				// What the pin is for. Shown whether or not pin names are on, because it is the
+				// only place the editor explains an input or an output.
+				if (!string.IsNullOrWhiteSpace(highlightedPin.Description))
+				{
+					Draw.StartLayer(Vector2.zero, 1, false);
+					DrawPinDescriptionLabel(highlightedPin);
+				}
 			}
 		}
 
@@ -368,6 +376,24 @@ namespace DLS.Graphics
 
 			Draw.Quad(centre, size, ActiveTheme.PinLabelCol);
 			Draw.Text(font, text, FontSizePinLabel, centre, Anchor.TextFirstLineCentre, Color.white);
+		}
+
+		// The description of the pin under the mouse, drawn just below its name.
+		public static void DrawPinDescriptionLabel(PinInstance pin)
+		{
+			string text = Language.Translate(pin.Description);
+			if (string.IsNullOrWhiteSpace(text)) return;
+
+			const float fontSize = FontSizePinLabel * 0.85f;
+			const float offsetX = PinRadius + 0.05f;
+			FontType font = FontRegular;
+
+			Vector2 size = Draw.CalculateTextBoundsSize(text, fontSize, font) + LabelBackgroundPadding;
+			Vector2 centre = pin.GetWorldPos() + pin.ForwardDir * (size.x / 2 + offsetX);
+			centre += Vector2.down * (size.y * 0.95f);
+
+			Draw.Quad(centre, size, ActiveTheme.PinLabelCol);
+			Draw.Text(font, text, fontSize, centre, Anchor.TextFirstLineCentre, new Color(0.82f, 0.82f, 0.82f));
 		}
 
 		public static void DrawSubChipLabel(SubChipInstance chip)
