@@ -98,6 +98,17 @@ jobs:
           done
           exit "$missing"
 
+      - name: Compile the Linux player to machine code (IL2CPP)
+        if: matrix.targetPlatform == 'StandaloneLinux64'
+        shell: bash
+        run: |
+          # The simulation runs about twice as fast as under Mono's JIT. Windows stays on Mono:
+          # its IL2CPP player can only be built on Windows.
+          settings=ProjectSettings/ProjectSettings.asset
+          perl -0pi -e 's/(\n  scriptingBackend:\n    Standalone: )\d/${1}1/; s/(\n  il2cppCompilerConfiguration:\n    Standalone: )\d/${1}2/; s/(\n  il2cppCodeGeneration:\n    Standalone: )\d/${1}0/' "$settings"
+          grep -A1 -E '^  (scriptingBackend|il2cppCompilerConfiguration|il2cppCodeGeneration):' "$settings"
+          grep -A1 '^  scriptingBackend:' "$settings" | grep -q 'Standalone: 1'
+
       - name: Build with Unity
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
         env:
@@ -121,7 +132,8 @@ jobs:
             exit 1
           fi
           # tar keeps the Linux executable bit; the publish job turns it into the release zip.
-          tar -C "$build_dir" -cf "$GITHUB_WORKSPACE/${{ matrix.packageName }}.tar" .
+          # IL2CPP leaves its debug files next to the player; they are not part of the game.
+          tar -C "$build_dir" --exclude='./*_BackUpThisFolder_ButDontShipItWithYourGame' -cf "$GITHUB_WORKSPACE/${{ matrix.packageName }}.tar" .
 
       - name: Upload packaged build
         uses: actions/upload-artifact@v4
