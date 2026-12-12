@@ -286,7 +286,7 @@ namespace DLS.Graphics
 
 				// What the pin is for. Shown whether or not pin names are on, because it is the
 				// only place the editor explains an input or an output.
-				if (!string.IsNullOrWhiteSpace(highlightedPin.Description))
+				if (!string.IsNullOrWhiteSpace(highlightedPin.HelpText))
 				{
 					Draw.StartLayer(Vector2.zero, 1, false);
 					DrawPinDescriptionLabel(highlightedPin);
@@ -381,7 +381,7 @@ namespace DLS.Graphics
 		// The description of the pin under the mouse, drawn just below its name.
 		public static void DrawPinDescriptionLabel(PinInstance pin)
 		{
-			string text = Language.Translate(pin.Description);
+			string text = Language.Translate(pin.HelpText);
 			if (string.IsNullOrWhiteSpace(text)) return;
 
 			const float fontSize = FontSizePinLabel * 0.85f;

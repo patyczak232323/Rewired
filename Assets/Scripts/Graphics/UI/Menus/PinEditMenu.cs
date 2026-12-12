@@ -30,7 +30,9 @@ namespace DLS.Graphics
 			inputFieldState.SetText(devPin.Pin.Name);
 			inputFieldState.SelectAll();
 
-			UI.GetInputFieldState(ID_DescriptionField).SetText(devPin.Pin.Description ?? string.Empty);
+			InputFieldState descriptionState = UI.GetInputFieldState(ID_DescriptionField);
+			descriptionState.SetText(devPin.Pin.Description ?? string.Empty);
+			descriptionState.SetFocus(false); // the name is typed first
 
 			UI.GetWheelSelectorState(ID_ValueDisplayMode).index = (int)devPin.pinValueDisplayMode;
 		}
@@ -54,7 +56,11 @@ namespace DLS.Graphics
 				RewiredUI.DrawSectionHeader("PIN SETTINGS", headerTopLeft, inputFieldSize.x, true);
 
 				// Draw input field
-				InputFieldState inputFieldState = UI.InputField(ID_NameField, inputTheme, pos, inputFieldSize, devPin.Pin.Name, Anchor.Centre, padX / 2, ValidatePinNameInput, true);
+				// The name field keeps the focus, unless the description was clicked: a field that
+				// is forced to have it would take every key typed into the description too.
+				bool typingDescription = UI.GetInputFieldState(ID_DescriptionField).focused;
+				if (typingDescription) UI.GetInputFieldState(ID_NameField).SetFocus(false);
+				InputFieldState inputFieldState = UI.InputField(ID_NameField, inputTheme, pos, inputFieldSize, devPin.Pin.Name, Anchor.Centre, padX / 2, ValidatePinNameInput, !typingDescription);
 				Bounds2D inputFieldBounds = UI.PrevBounds;
 				string newName = inputFieldState.text;
 

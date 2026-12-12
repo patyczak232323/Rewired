@@ -156,7 +156,42 @@ left:   LD [HX]
         SUB 1
         ST [HX]
 
-moved:  LD [HY]             ; what is there?
+moved:  LD [GROW]           ; the tail first, so the head may take the cell the tail leaves
+        JZ erase
+        SUB 1               ; growing: the tail stays where it is
+        ST [GROW]
+        JMP check
+erase:  LD [TY]             ; not growing: the tail follows its shade of green
+        OUT SETY
+        LD [TX]
+        IN 2
+        AND 5
+        ST [T0]
+        LD [TX]
+        OUT BLACK
+        LD [T0]
+        JZ tright
+        CMP 1
+        JZ tup
+        CMP 4
+        JZ tleft
+        LD [TY]
+        SUB 1
+        ST [TY]
+        JMP check
+tright: LD [TX]
+        ADD 1
+        ST [TX]
+        JMP check
+tup:    LD [TY]
+        ADD 1
+        ST [TY]
+        JMP check
+tleft:  LD [TX]
+        SUB 1
+        ST [TX]
+
+check:  LD [HY]             ; what is where the head goes?
         OUT SETY
         LD [HX]
         IN 2
@@ -177,46 +212,17 @@ moved:  LD [HY]             ; what is there?
         LD [SCORE]
         ADD 6
         ST [SCORE]
+        CMP 0xA0            ; two digits: the score stops at 99
+        JNZ shown
+        LD 0x99
+        ST [SCORE]
 shown:  LD [SCORE]
         OUT 0
-head:   LD [HX]             ; draw the new head (Y is still its row)
-        OUT GORIGHT
-
-        LD [GROW]           ; growing: the tail stays where it is
-        JZ erase
-        SUB 1
-        ST [GROW]
-        JMP tail
-erase:  LD [TY]             ; not growing: the tail follows its shade of green
+head:   LD [HY]             ; draw the new head
         OUT SETY
-        LD [TX]
-        IN 2
-        AND 5
-        ST [T0]
-        LD [TX]
-        OUT BLACK
-        LD [T0]
-        JZ tright
-        CMP 1
-        JZ tup
-        CMP 4
-        JZ tleft
-        LD [TY]
-        SUB 1
-        ST [TY]
-        JMP tail
-tright: LD [TX]
-        ADD 1
-        ST [TX]
-        JMP tail
-tup:    LD [TY]
-        ADD 1
-        ST [TY]
-        JMP tail
-tleft:  LD [TX]
-        SUB 1
-        ST [TX]
-tail:   LD [ATE]
+        LD [HX]
+        OUT GORIGHT
+        LD [ATE]
         JZ loop
         LD 0
         ST [ATE]
