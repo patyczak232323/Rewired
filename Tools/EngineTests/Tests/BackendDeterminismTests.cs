@@ -82,6 +82,7 @@ namespace DLS.Tests
 				char key = keys[(i / 250) % keys.Length];
 				SimKeyboardHelper.SetReplayInputState(i % 250 < 20 ? new[] { key } : new char[0]);
 				c.Step();
+				RewiredEngine.SynchronizePins();
 				ulong h = 1469598103934665603UL;
 				foreach (SimPin p in pins) h = (h ^ p.State) * 1099511628211UL;
 				foreach (uint[] m in memories) foreach (uint value in m) h = (h ^ value) * 1099511628211UL;
