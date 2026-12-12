@@ -228,23 +228,6 @@ jobs:
           if (-not $game.WaitForExit(600000)) { $game.Kill(); throw "The speed test did not finish" }
           Get-Content $report
 
-      # TEMPORARY (measurement before merging): the same player on Mono, for comparison.
-      - name: Speed test on Mono (comparison)
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          (Get-Content -Raw ProjectSettings/ProjectSettings.asset) -replace '(\n  scriptingBackend:\r?\n    Standalone: )\d', '${1}0' | Set-Content -NoNewline ProjectSettings/ProjectSettings.asset
-          $out = Join-Path $PWD 'build-mono\DLSRewired.exe'
-          $log = Join-Path $PWD 'unity-mono.log'
-          $unity = Start-Process -Wait -PassThru -NoNewWindow -FilePath $env:UNITY_EXE -ArgumentList `
-            '-batchmode', '-quit', '-nographics', '-projectPath', "`"$PWD`"", '-buildTarget', 'Win64', `
-            '-buildWindows64Player', "`"$out`"", '-logFile', "`"$log`""
-          if (-not (Test-Path $out)) { Get-Content $log -Tail 80; throw "Mono build failed" }
-          $report = Join-Path $env:RUNNER_TEMP 'speed-mono.txt'
-          $game = Start-Process -PassThru -FilePath $out -ArgumentList '-batchmode', '-speed-test', "`"$report`""
-          if (-not $game.WaitForExit(600000)) { $game.Kill(); throw "The speed test did not finish" }
-          Get-Content $report
-
       - name: Package build
         shell: bash
         run: |
