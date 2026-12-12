@@ -183,6 +183,23 @@ namespace DLS.Tests
 			for (int i = 0; i < shown.Count; i++) Assert.AreEqual((start + i) % 10, shown[i], string.Join(",", shown));
 		}
 
+		// The flip-flops can start with anything in them; the pulse at power on clears them.
+		[Test]
+		public void TheClockStartsAtMidnight()
+		{
+			(ChipLibrary library, List<ChipDescription> chips) = SavedChips.LoadProject("Clock");
+			TestCircuit c = new(chips.Single(ch => ch.Name == "DIGITAL CLOCK"), library);
+			RewiredEngine.StepsPerClockTransition = 1;
+			SimChip[] digits = BundledProjectTests.FindAll(c.Root, ChipType.SevenSegmentDisplay).ToArray();
+
+			c.Step(4);
+			Assert.AreEqual("000000", Time());
+			c.Step(2 * 60);
+			Assert.AreEqual("000100", Time());
+
+			string Time() => string.Concat(digits.Select(d => Shown(d).ToString()));
+		}
+
 		[Test]
 		public void TheClockKeepsTime()
 		{

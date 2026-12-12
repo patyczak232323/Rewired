@@ -517,15 +517,24 @@ def digital_clock(p):
     adv_m = c.add(p.descs["OR"], -6.5, 0.875)
     # the controls along the bottom
     clock = c.add(p.descs["CLOCK"], -19.0, -2.75)
-    key_r = c.key(-18.75, -2.0, "R")
+    key_r = c.key(-18.75, -2.375, "R")
     key_h = c.key(-18.75, 0.75, "H")
+    # when the clock is switched on the flip-flops can hold anything: a short pulse
+    # clears them, the same as holding R
+    one = c.add(p.descs["NOT"], -21.0, -1.25, label="1")
+    pulse = c.add(p.descs["PULSE"], -18.75, -1.25, label="POWER ON")
+    pulse.internal = [3, 0, 0]
+    reset = c.add(p.descs["OR"], -16.75, -2.0)
     key_m = c.key(-10.0, -3.75, "M")
     stop = c.input("STOP", -0.5, -3.75, colour="red")
     run = c.add(p.descs["NOT"], 2.5, -3.75)
     c.wire(stop, run["IN"])
     c.wire(run["OUT"], secs["EN"])
     c.wire(clock["CLK"], hours["CLK"], mins["CLK"], secs["CLK"], hrail=-2.75)
-    c.wire(key_r["OUT"], hours["CLR"], mins["CLR"], secs["CLR"], hrail=-2.0)
+    c.wire(one["OUT"], pulse["IN"])
+    c.wire(pulse["PULSE"], reset["A"])
+    c.wire(key_r["OUT"], reset["B"])
+    c.wire(reset["OUT"], hours["CLR"], mins["CLR"], secs["CLR"], hrail=-2.0)
     c.wire(secs["CARRY"], adv_m["B"], via=[(6.5, -1.25), (-7.75, -1.25)])
     c.wire(key_m["OUT"], adv_m["A"])
     c.wire(adv_m["OUT"], mins["EN"])
