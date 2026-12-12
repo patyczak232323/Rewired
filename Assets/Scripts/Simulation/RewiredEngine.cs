@@ -84,16 +84,60 @@ namespace DLS.Simulation
 				DeterministicSimulator.LastSettleConverged,
 				DeterministicSimulator.LastNonConvergenceDetails);
 
-		public static void RunStep(SimChip root, DevPinInstance[] inputPins, SimAudio audioState) =>
+		public static void RunStep(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
+		{
+			if (GpuSimulator.TryRunSteps(root, inputPins, audioState, 1)) return;
 			DeterministicSimulator.RunSimulationStep(root, inputPins, audioState);
+		}
 
-		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState) =>
+		// Runs up to maxSteps steps and returns how many. On the GPU many steps in one go are
+		// much faster than one by one; they all see the same inputs and keys. Otherwise one step.
+		public static int RunSteps(SimChip root, DevPinInstance[] inputPins, SimAudio audioState, int maxSteps)
+		{
+			bool measure = GpuSimulator.Mode == GpuMode.Auto && GpuSimulator.SelectedDevice.Length > 0 && !EngineChooser.Decided;
+			long start = measure ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+
+			bool together = maxSteps > 1 && GpuSimulator.IsRunning(root) && !GpuSimulator.PinsAreWatched;
+			int steps = together ? maxSteps : 1;
+			if (!GpuSimulator.IsRunning(root) || !GpuSimulator.TryRunSteps(root, inputPins, audioState, steps))
+			{
+				RunStep(root, inputPins, audioState);
+				steps = 1;
+			}
+
+			if (measure)
+			{
+				double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+				EngineChooser.Measured(GpuSimulator.IsRunning(root), steps, ms);
+			}
+
+			return steps;
+		}
+
+		public static void EnsureInitialized(SimChip root, DevPinInstance[] inputPins, SimAudio audioState)
+		{
+			if (GpuSimulator.IsRunning(root)) return;
 			DeterministicSimulator.EnsureInitialized(root, inputPins, audioState);
+		}
 
 		public static void NotifyPortNumbersChanged() => DeterministicSimulator.PortNumbersChanged = true;
 
 		public static void SetInspectionChip(SimChip chip) =>
 			DeterministicSimulator.SetInspectionChip(chip);
+
+		// Call on the simulation thread before reading pins or displays. Does nothing unless the
+		// circuit is being simulated on the GPU.
+		public static void SynchronizePins()
+		{
+			try
+			{
+				GpuSimulator.SynchronizePins();
+			}
+			catch (Exception)
+			{
+				GpuSimulator.Release();
+			}
+		}
 
 		public static void UpdatePaused() =>
 			DeterministicSimulator.UpdateInPausedState();
@@ -146,6 +190,11 @@ namespace DLS.Simulation
 
 		public static void ApplyPendingModifications()
 		{
+			if (!Simulator.HasPendingModifications) return;
+
+			// The edit must not be undone by what the GPU thinks the circuit's state is.
+			GpuSimulator.Release();
+			GpuSimulator.ForgetFailure();
 			if (Simulator.ApplyModifications())
 			{
 				DeterministicSimulator.InvalidateTopology();
@@ -154,6 +203,9 @@ namespace DLS.Simulation
 
 		public static void Reset()
 		{
+			GpuSimulator.Release();
+			GpuSimulator.ForgetFailure();
+			EngineChooser.Reset();
 			Simulator.Reset();
 			DeterministicSimulator.Reset();
 		}
@@ -161,11 +213,17 @@ namespace DLS.Simulation
 		internal static void InvalidateTopology() =>
 			DeterministicSimulator.InvalidateTopology();
 
-		internal static void MaterializeStateForSnapshot(SimChip root) =>
+		internal static void MaterializeStateForSnapshot(SimChip root)
+		{
+			SynchronizePins();
 			DeterministicSimulator.MaterializeStateForSnapshot(root);
+		}
 
-		internal static void PrepareForSnapshotRestore(SimChip root) =>
+		internal static void PrepareForSnapshotRestore(SimChip root)
+		{
+			GpuSimulator.Release();
 			DeterministicSimulator.PrepareForSnapshotRestore(root);
+		}
 
 		internal static void RestoreSimulationFrame(int frame) =>
 			Simulator.simulationFrame = frame;

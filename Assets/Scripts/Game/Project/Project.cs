@@ -225,7 +225,7 @@ namespace DLS.Game
 			simThread.Start();
 		}
 
-		static void StopPreviousSimulationThread()
+		internal static void StopPreviousSimulationThread()
 		{
 			Thread previousThread = runningSimThread;
 			if (previousThread == null) return;
@@ -886,6 +886,7 @@ namespace DLS.Game
 			const int performanceTimeWindowMs = (int)(SimulationPerformanceTimeWindowSec * 1000);
 			Queue<long> tickCounterOverTimeWindow = new();
 			int simLastMainThreadSyncFrame = -1;
+			int stepsTogether = 1;
 
 			Stopwatch stopwatch = new();
 			Stopwatch stopwatchTotal = Stopwatch.StartNew();
@@ -912,6 +913,7 @@ namespace DLS.Game
 					simLastMainThreadSyncFrame = mainThreadFrameCount;
 					// Update graphical state from sim
 					// Note: update graphical state even when paused so that subchips are automatically if viewed
+					RewiredEngine.SynchronizePins();
 					ViewedChip.UpdateStateFromSim(ViewedSimChip, !CanEditViewedChip);
 
 					// Log sim time
@@ -933,6 +935,7 @@ namespace DLS.Game
 					continue;
 				}
 
+				bool singleStep = advanceSingleSimStep;
 				if (advanceSingleSimStep)
 				{
 					simPausedSingleStepCounter++;
@@ -949,7 +952,15 @@ namespace DLS.Game
 				SimChip simChip = rootSimChip;
 				if (simChip == null) continue; // Could potentially be null for a frame when switching between chips
 				RewiredEngine.SetInspectionChip(ViewedSimChip);
-				RewiredEngine.RunStep(simChip, inputPins, audioState.simAudio);
+
+				// On the GPU several steps run in one go: as many as take a few milliseconds.
+				const double togetherMs = 4;
+				double stepsDue = Math.Max(1, togetherMs / targetTickDurationMs);
+				int steps = RewiredEngine.RunSteps(simChip, inputPins, audioState.simAudio, singleStep ? 1 : (int)Math.Min(stepsDue, stepsTogether));
+				double runMs = stopwatch.Elapsed.TotalMilliseconds;
+				if (runMs > togetherMs) stepsTogether = Math.Max(1, stepsTogether / 2);
+				else if (runMs < togetherMs / 2 && steps == stepsTogether && stepsTogether < 1024) stepsTogether *= 2;
+				targetTickDurationMs *= steps;
 
 				Breakpoint breakpointHit = SimulationBreakpoints.Check(simChip);
 				if (breakpointHit != null)
@@ -983,7 +994,7 @@ namespace DLS.Game
 
 				// ---- Update perf counter (measures average num ticks over last n seconds) ----
 				long elapsedMsTotal = stopwatchTotal.ElapsedMilliseconds;
-				tickCounterOverTimeWindow.Enqueue(elapsedMsTotal);
+				for (int i = 0; i < steps; i++) tickCounterOverTimeWindow.Enqueue(elapsedMsTotal);
 				while (tickCounterOverTimeWindow.Count > 0)
 				{
 					if (elapsedMsTotal - tickCounterOverTimeWindow.Peek() > performanceTimeWindowMs)

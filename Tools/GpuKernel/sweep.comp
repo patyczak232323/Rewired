@@ -1,0 +1,624 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+// The program of GpuSweepEngine (Vulkan compute). After a change run build.sh.
+//
+// Evaluates every gate at every gate delay (a sweep), whether or not its inputs changed, from
+// the state before the sweep into a second copy of the state. That is more work than following
+// the changes, but it needs no queue, and all the gates of a sweep are
+// independent of each other, so the whole graphics card shares them.
+//
+// The state is an array of words. The first ones hold the outputs of the NANDs, a few bits to a
+// word; a signal's number is its bit's. Then come blocks of cones (see GpuConeMapper), whose
+// outputs also are bits. Every signal after that, the outputs of the other gates and the
+// inputs, clocks, pulses and unconnected pins, has a word to itself that holds its PinState;
+// its number is that of the word's lowest bit, and the numbers after it are its other bits,
+// so that a NAND can read any bit of anything in the same way. There are two sides (copies) of
+// the words. After an even number of sweeps the state is in side 0.
+//
+// A small circuit fits into the memory of one work group, which is much faster (LOCAL).
+//
+// The work groups of a run stay on the card until all its steps are done, and wait for each
+// other after every sweep: starting new ones takes longer than a sweep. Vulkan does not
+// promise that work groups run at the same time, so only those that do take part: each signs
+// up when it starts, the first one closes the list after a moment, and one that starts later
+// leaves at once (Sorensen et al., "Portable inter-workgroup barrier synchronisation for
+// GPUs"). One that waits too long gives up, which ends the run, so it can never hang.
+
+layout(local_size_x_id = 0) in;
+
+// Plus 8 if a NAND's two inputs are packed into one word, and 16 for LOCAL.
+layout(constant_id = 1) const int PASS = 0;
+const bool PACKED = (PASS & 8) != 0;
+const bool LOCAL = (PASS & 16) != 0;
+const int INITIALISE = 0; // one work group, before
+const int SIMULATE = 1;
+const int KIND = PASS & 7;
+
+#define BUFFER(number, access, type, name) layout(std430, set = 0, binding = number) access buffer B##number { type name[]; }
+BUFFER(0, readonly, uvec4, nands);
+BUFFER(1, readonly, ivec4, ops); // the other gates: type | arg << 8, a number for random choices, a, b
+BUFFER(2, readonly, int, operands);
+BUFFER(3, coherent, uint, words);
+BUFFER(4, readonly, uvec4, copies); // splits: the numbers of the bits that they pass on
+BUFFER(5, coherent, uint, mem);
+BUFFER(6, readonly, int, sequential);
+BUFFER(7, readonly, uint, changes);
+BUFFER(8, readonly, int, slotLists); // the buzzers' signals, then the clocks'
+BUFFER(9, writeonly, uint, result);
+// nandWords, opCount, copyWords, wordCount, sequentialCount, buzzerCount, clockCount,
+// maxDeltas, changeCount, evaluateAll, frame, steps, stepsPerClockTransition, blockCount
+BUFFER(10, readonly, int, parameters);
+BUFFER(11, coherent, int, state);
+BUFFER(12, readonly, uvec4, blockNands);
+BUFFER(13, readonly, uint, blockOutputs); // the NAND of each output, four bits each
+
+// Words of state.
+const int S_SIGNED_UP = 0; // how many work groups, plus CLOSED
+const int S_GROUPS = 1; // how many take part, once that is known
+const int S_ARRIVED = 2; // at a barrier of all work groups; counts through the whole run
+const int S_GAVE_UP = 3;
+const int S_STEP = 4;
+const int S_DONE = 5;
+const int S_CHANGED = 6; // two words: the last even and the last odd sweep that changed something
+
+const int CLOSED = 1 << 30;
+const int SIGN_UP_SPINS = 400;
+const int MAX_SPINS = 2000000;
+
+// How many signals share a word: few, so that one invocation has few gates to evaluate.
+const int LOG = 3;
+const int PER_WORD = 1 << LOG;
+
+const uint DISCONNECTED = 0xFFFF0000u;
+const uint ONE_BIT = 0x00010001u;
+
+int firstValue; // the first signal with a word to itself
+int wordCount;
+uint frame;
+int lid;
+int size;
+
+const int LOCAL_WORDS = 3000; // as in GpuSweepEngine
+shared uint localWords[LOCAL ? LOCAL_WORDS * 2 : 1];
+shared bool localChanged[2];
+
+shared int action;
+shared int anything;
+shared int ticket; // this work group's number
+shared int groups;
+shared int gaveUp;
+
+int barriers = 0;
+
+void sync()
+{
+	memoryBarrierBuffer();
+	memoryBarrierShared();
+	barrier();
+}
+
+uint getWord(int at)
+{
+	if (LOCAL) return localWords[at];
+	return words[at];
+}
+
+void setWord(int at, uint value)
+{
+	if (LOCAL) localWords[at] = value;
+	else words[at] = value;
+}
+
+uint read(int side, int signal)
+{
+	uint word = getWord(side * wordCount + (signal >> LOG));
+	return signal >= firstValue ? word : (word >> (signal & (PER_WORD - 1))) & 1u;
+}
+
+// Waits for all the work groups. False if the run has ended early.
+bool syncAll()
+{
+	sync();
+	if (LOCAL) return true;
+	barriers++;
+	if (lid == 0)
+	{
+		atomicAdd(state[S_ARRIVED], 1);
+		int target = groups * barriers;
+		int spins = 0;
+		while (atomicOr(state[S_ARRIVED], 0) < target)
+		{
+			if (++spins < MAX_SPINS && ((spins & 255) != 0 || atomicOr(state[S_GAVE_UP], 0) == 0)) continue;
+			atomicOr(state[S_GAVE_UP], 1);
+			gaveUp = 1;
+			break;
+		}
+	}
+
+	sync();
+	return gaveUp == 0;
+}
+
+// ---- Sweeps ----
+
+uint joinDrivers(int side, int first, int count, uint random)
+{
+	uint joined = read(side, operands[first]);
+	for (int i = 1; i < count; i++)
+	{
+		uint other = read(side, operands[first + i]);
+		uint either = other | joined;
+		uint both = other & joined;
+		// Conflicting bits are taken at random, bits one side leaves open from the other.
+		random ^= random << 13;
+		random ^= random >> 17;
+		random ^= random << 5;
+		uint chosen = (random & 0x8000u) != 0u ? either : both;
+		uint open = either >> 16;
+		joined = (((chosen & ~open) | (either & open)) & 0xFFFFu) | (both & 0xFFFF0000u);
+	}
+
+	return joined;
+}
+
+uint evaluate(int side, ivec4 op)
+{
+	int type = op.x & 255;
+	int arg = (op.x >> 8) & 0x1FFFFF;
+	switch (type)
+	{
+		case 1:
+			return (read(side, op.w) & 1u) != 0u ? read(side, op.z) : DISCONNECTED;
+		case 2:
+			return (read(side, op.z) >> arg) & ONE_BIT;
+		case 3:
+			return (read(side, op.z) >> arg) & 0x000F000Fu;
+		case 4:
+		{
+			uint high = read(side, op.z);
+			uint low = read(side, op.w);
+			return (((low & 0xFFFFu) | ((high & 0xFFFFu) << 4)) & 0xFFFFu) | (low & 0x000F0000u) | ((high & 0x000F0000u) << 4);
+		}
+		case 5:
+		{
+			uint merged = 0u;
+			[[unroll]] for (int i = 0; i < 8; i++)
+			{
+				uint one = read(side, operands[op.z + min(i, op.w - 1)]) & ONE_BIT;
+				if (i < op.w) merged |= one << i;
+			}
+
+			return merged;
+		}
+		case 6:
+			return read(side, op.z);
+		case 7:
+			return joinDrivers(side, op.z, op.w, (frame * 2654435761u + uint(op.y) * 40503u) | 1u);
+		case 8:
+			return (mem[op.w + int(read(side, op.z) & 255u)] >> (arg & 31)) & uint(arg >> 5);
+		default:
+		{
+			uint x = read(side, operands[op.z]) & 63u;
+			uint y = read(side, operands[op.z + 1]) & 63u;
+			return (mem[op.w + int(y * 64u + x)] >> arg) & 15u;
+		}
+	}
+}
+
+// Four NANDs' inputs: numbers of signals, or from IN_BLOCK on of a block's own NANDs.
+const uint IN_BLOCK = PACKED ? 0xFFF0u : 0xFFFFFFF0u;
+
+void unpack(uvec4 pairs, out uvec4 a, out uvec4 b)
+{
+	a = pairs & 0xFFFFu;
+	b = pairs >> 16;
+}
+
+void unpack(uvec4 low, uvec4 high, out uvec4 a, out uvec4 b)
+{
+	a = uvec4(low.xz, high.xz);
+	b = uvec4(low.yw, high.yw);
+}
+
+// Four signals; only the lowest bit of each counts.
+uvec4 fetch(int fromBits, uvec4 signals)
+{
+	uvec4 at = signals >> LOG;
+	return uvec4(getWord(fromBits + int(at.x)), getWord(fromBits + int(at.y)), getWord(fromBits + int(at.z)), getWord(fromBits + int(at.w))) >> (signals & uint(PER_WORD - 1));
+}
+
+// Evaluates the gates of one word; returns whether any output changed.
+bool evaluateWord(int word, int from)
+{
+	int to = 1 - from;
+	int nandWords = parameters[0];
+	int blockCount = parameters[13];
+	int fromBits = from * wordCount;
+	int copyWords = parameters[2];
+	uint outputs = 0u;
+
+	if (word < nandWords)
+	{
+		int first = word * PER_WORD;
+		// Four gates at a time, so that the card can read all the signals at the same time.
+		[[unroll]] for (int k = 0; k < PER_WORD; k += 4)
+		{
+			uvec4 a;
+			uvec4 b;
+			if (PACKED) unpack(nands[(first + k) >> 2], a, b);
+			else unpack(nands[(first + k) >> 1], nands[((first + k) >> 1) + 1], a, b);
+			uvec4 results = (~(fetch(fromBits, a) & fetch(fromBits, b)) & 1u) << uvec4(k, k + 1, k + 2, k + 3);
+			outputs |= results.x | results.y | results.z | results.w;
+		}
+	}
+	else if (word < nandWords + blockCount)
+	{
+		// A block of cones: first all the signals, then its NANDs one after the other.
+		int block = word - nandWords;
+		uint a[16];
+		uint b[16];
+		uint valueA[16];
+		uint valueB[16];
+		[[unroll]] for (int k = 0; k < 16; k += 4)
+		{
+			uvec4 refA;
+			uvec4 refB;
+			if (PACKED) unpack(blockNands[(block * 16 + k) >> 2], refA, refB);
+			else unpack(blockNands[(block * 16 + k) >> 1], blockNands[((block * 16 + k) >> 1) + 1], refA, refB);
+			uvec4 gotA = fetch(fromBits, mix(refA, uvec4(0u), greaterThanEqual(refA, uvec4(IN_BLOCK))));
+			uvec4 gotB = fetch(fromBits, mix(refB, uvec4(0u), greaterThanEqual(refB, uvec4(IN_BLOCK))));
+			[[unroll]] for (int i = 0; i < 4; i++)
+			{
+				a[k + i] = refA[i];
+				b[k + i] = refB[i];
+				valueA[k + i] = gotA[i];
+				valueB[k + i] = gotB[i];
+			}
+		}
+
+		uint results = 0u;
+		[[unroll]] for (int k = 0; k < 16; k++)
+		{
+			uint x = a[k] >= IN_BLOCK ? results >> (a[k] & 15u) : valueA[k];
+			uint y = b[k] >= IN_BLOCK ? results >> (b[k] & 15u) : valueB[k];
+			results |= (~(x & y) & 1u) << k;
+		}
+
+		uint which = blockOutputs[block];
+		[[unroll]] for (int k = 0; k < PER_WORD; k++) outputs |= ((results >> ((which >> (k * 4)) & 15u)) & 1u) << k;
+	}
+	else if (word < nandWords + blockCount + copyWords)
+	{
+		int first = (word - nandWords - blockCount) * PER_WORD;
+		[[unroll]] for (int k = 0; k < PER_WORD; k += 4)
+		{
+			uvec4 got = (fetch(fromBits, copies[(first + k) >> 2]) & 1u) << uvec4(k, k + 1, k + 2, k + 3);
+			outputs |= got.x | got.y | got.z | got.w;
+		}
+	}
+	else outputs = evaluate(from, ops[word - nandWords - blockCount - copyWords]);
+
+	bool changed = getWord(fromBits + word) != outputs;
+	setWord(to * wordCount + word, outputs);
+	return changed;
+}
+
+void sweep(int number, int from)
+{
+	int gateWords = (firstValue >> LOG) + parameters[1];
+	int together = groups * size;
+	bool changed = false;
+	for (int word = ticket * size + lid; word < gateWords; word += together)
+	{
+		if (evaluateWord(word, from)) changed = true;
+	}
+
+	if (!changed) return;
+	if (LOCAL) localChanged[number & 1] = true;
+	else state[S_CHANGED + (number & 1)] = number;
+}
+
+// Whether a sweep changed anything; after syncAll.
+bool changedIn(int number)
+{
+	if (!LOCAL) return state[S_CHANGED + (number & 1)] == number;
+	bool changed = localChanged[number & 1];
+	// For the sweep after the next one, which is a barrier away.
+	if (lid == 0) localChanged[(number + 1) & 1] = false;
+	sync();
+	return changed;
+}
+
+// ---- Control ----
+
+// Sets a signal that no gate drives, in both sides.
+void set(int signal, uint value)
+{
+	int at = signal >> LOG;
+	if (getWord(at) != value) atomicOr(anything, 1);
+	setWord(at, value);
+	setWord(wordCount + at, value);
+}
+
+// What one pulse or display does at this step; run by one invocation. Returns 1 if a display's
+// back buffer is to be cleared, 2 if it is to be shown (3 = both).
+int advance(int s, int kind, int m, int pins, int pixels)
+{
+#define PIN(i) read(0, operands[pins + (i)])
+	if (kind == 0)
+	{
+		uint pulseInput = PIN(0);
+		if (mem[m + 1] == 0u && (pulseInput & 1u) != 0u && mem[m + 2] == 0u) mem[m + 1] = mem[m];
+		uint pulseOutput = 0u;
+		if (mem[m + 1] > 0u)
+		{
+			mem[m + 1]--;
+			pulseOutput = 1u;
+		}
+		else if ((pulseInput >> 16) != 0u) pulseOutput = DISCONNECTED;
+		mem[m + 2] = pulseInput & 1u;
+		setWord(wordCount + (sequential[s * 6 + 3] >> LOG), pulseOutput); // the other side, for now
+		return 0;
+	}
+
+	// RGB: address r g b reset write refresh clock
+	// Dot: address pixel reset write refresh clock
+	// RGB64: x y r g b reset write refresh clock
+	int reset = kind == 1 ? 4 : kind == 2 ? 2 : 5;
+	int clock = m + pixels * 2;
+	uint high = PIN(reset + 3) & 1u;
+	bool rising = high != 0u && mem[clock] == 0u;
+	mem[clock] = high;
+	if (!rising) return 0;
+
+	int todo = 0;
+	if ((PIN(reset) & 1u) != 0u)
+	{
+		todo = 1;
+		if (kind == 3) mem[clock + 1] = 1u;
+	}
+	else if ((PIN(reset + 1) & 1u) != 0u)
+	{
+		uint at;
+		uint colour;
+		if (kind == 3)
+		{
+			at = (PIN(1) & 63u) * 64u + (PIN(0) & 63u);
+			colour = (PIN(2) & 15u) | ((PIN(3) & 15u) << 4) | ((PIN(4) & 15u) << 8);
+		}
+		else if (kind == 1)
+		{
+			at = PIN(0) & 255u;
+			colour = (PIN(1) & 15u) | ((PIN(2) & 15u) << 4) | ((PIN(3) & 15u) << 8);
+		}
+		else
+		{
+			at = PIN(0) & 255u;
+			colour = PIN(1) & 1u;
+		}
+
+		int pixel = m + pixels + int(at);
+		if (mem[pixel] != colour)
+		{
+			mem[pixel] = colour;
+			if (kind == 3) mem[clock + 1] = 1u;
+		}
+	}
+
+	if ((PIN(reset + 2) & 1u) != 0u)
+	{
+		if (kind != 3) todo |= 2;
+		else if (mem[clock + 1] != 0u)
+		{
+			todo |= 2;
+			mem[clock + 1] = 0u;
+		}
+	}
+
+	return todo;
+}
+
+// The displays and pulses. Sets anything if a gate has to be evaluated again.
+void advanceChips(int sequentialCount)
+{
+	for (int s = 0; s < sequentialCount; s++)
+	{
+		int kind = sequential[s * 6];
+		int m = sequential[s * 6 + 1];
+		int pixels = kind == 3 ? 4096 : 256;
+		if (lid == 0) action = advance(s, kind, m, sequential[s * 6 + 2], pixels);
+		sync();
+		int todo = action;
+		sync();
+		if ((todo & 1) != 0)
+		{
+			for (int i = lid; i < pixels; i += size) mem[m + pixels + i] = 0u;
+			sync();
+		}
+
+		if ((todo & 2) != 0)
+		{
+			for (int i = lid; i < pixels; i += size) mem[m + i] = mem[m + pixels + i];
+			if (lid == 0) anything = 1;
+			sync();
+		}
+	}
+
+	// Pulses change only after every chip has seen this step's inputs.
+	if (lid == 0)
+	{
+		for (int s = 0; s < sequentialCount; s++)
+		{
+			int slot = sequential[s * 6 + 3];
+			if (sequential[s * 6] == 0) set(slot, getWord(wordCount + (slot >> LOG)));
+		}
+	}
+}
+
+// ---- The run ----
+
+// The parts of a step, run by the first work group while the others wait.
+int step = 0;
+int phase = 0; // 0 = at the start of a step, 1 = settled after the inputs, 2 = after the displays and pulses
+
+// Goes on until there are gates to evaluate (true), or all steps are done.
+bool control()
+{
+	int sequentialCount = parameters[4];
+	int buzzerCount = parameters[5];
+	int clockCount = parameters[6];
+	int changeCount = parameters[8];
+	int firstFrame = parameters[10];
+	int steps = parameters[11];
+	int clockSteps = parameters[12];
+
+	if (phase == 2)
+	{
+		phase = 0;
+		step++;
+	}
+
+	while (step < steps)
+	{
+		if (lid == 0) anything = 0;
+		sync();
+
+		if (phase == 0)
+		{
+			phase = 1;
+			if (step == 0)
+			{
+				for (int i = lid; i < changeCount; i += size) set(int(changes[i * 2]), changes[i * 2 + 1]);
+				if (parameters[9] != 0 && lid == 0) anything = 1;
+			}
+
+			uint clock = clockSteps != 0 && (((firstFrame + step) / clockSteps) & 1) == 0 ? 1u : 0u;
+			for (int i = lid; i < clockCount; i += size) set(slotLists[buzzerCount * 2 + i], clock);
+			sync();
+			bool settle = anything != 0;
+			sync();
+			if (settle) return true;
+		}
+
+		phase = 2;
+		if (lid == 0) anything = 0;
+		sync();
+		advanceChips(sequentialCount);
+		sync();
+		bool settle = anything != 0;
+		sync();
+		if (settle) return true;
+		phase = 0;
+		step++;
+	}
+
+	return false;
+}
+
+void simulate()
+{
+	// ---- Sign up ----
+	if (lid == 0)
+	{
+		ticket = atomicAdd(state[S_SIGNED_UP], 1);
+		gaveUp = 0;
+		groups = 0;
+		if (ticket == 0)
+		{
+			for (int i = 0; i < SIGN_UP_SPINS && atomicOr(state[S_SIGNED_UP], 0) < int(gl_NumWorkGroups.x); i++) { }
+			groups = atomicOr(state[S_SIGNED_UP], CLOSED);
+			atomicExchange(state[S_GROUPS], groups);
+		}
+		else if ((ticket & CLOSED) == 0)
+		{
+			int spins = 0;
+			while (groups == 0)
+			{
+				groups = atomicOr(state[S_GROUPS], 0);
+				if (++spins < MAX_SPINS) continue;
+				atomicOr(state[S_GAVE_UP], 1);
+				gaveUp = 1;
+				break;
+			}
+		}
+	}
+
+	sync();
+	if ((ticket & CLOSED) != 0 || gaveUp != 0) return;
+
+	// ---- Simulate ----
+	if (LOCAL)
+	{
+		for (int i = lid; i < wordCount * 2; i += size) localWords[i] = words[i];
+		if (lid == 0) localChanged[0] = localChanged[1] = false;
+		sync();
+	}
+
+	int maxDeltas = parameters[7];
+	int number = 1;
+	int total = 0;
+	uint converged = 1u;
+	while (true)
+	{
+		if (ticket == 0)
+		{
+			bool more = control();
+			if (lid == 0)
+			{
+				state[S_STEP] = step;
+				state[S_DONE] = more ? 0 : 1;
+			}
+		}
+
+		if (!syncAll()) return;
+		if (state[S_DONE] != 0) break;
+
+		frame = uint(parameters[10] + state[S_STEP]);
+		int from = 0;
+		for (int deltas = 1;; deltas++)
+		{
+			number++;
+			sweep(number, from);
+			if (!syncAll()) return;
+			from ^= 1;
+			total++;
+			if (!changedIn(number)) break; // both sides are the same now
+			if (deltas >= maxDeltas && from == 0)
+			{
+				converged = 0u;
+				break;
+			}
+		}
+	}
+
+	if (LOCAL)
+	{
+		for (int i = lid; i < wordCount * 2; i += size) words[i] = localWords[i];
+	}
+
+	if (ticket != 0 || lid != 0) return;
+	result[0] = converged;
+	result[1] = uint(total);
+	result[2] = uint(total);
+	result[3] = uint(groups);
+	for (int i = 0; i < parameters[5] * 2; i++) result[4 + i] = read(0, slotLists[i]);
+}
+
+void main()
+{
+	lid = int(gl_LocalInvocationID.x);
+	size = int(gl_WorkGroupSize.x);
+	if (KIND == INITIALISE)
+	{
+		if (lid == 0)
+		{
+			for (int i = 0; i < 8; i++) state[i] = 0;
+		}
+
+		return;
+	}
+
+	firstValue = (parameters[0] + parameters[13] + parameters[2]) * PER_WORD;
+	wordCount = parameters[3];
+	simulate();
+}

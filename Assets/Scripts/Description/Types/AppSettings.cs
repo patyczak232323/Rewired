@@ -97,6 +97,13 @@ namespace DLS.Description
 
 		// Experimental: keep the circuit's shapes in a GPU buffer instead of rebuilding them every frame.
 		public bool GpuRendering;
+
+		// Experimental: the graphics card that simulates circuits; empty for the processor.
+		public string GpuSimulationDevice;
+
+		// How it does (GpuMode).
+		public int GpuSimulationMode;
+
 		// The language of the interface (Language.Choice); 0 is the computer's.
 		public int Language;
 

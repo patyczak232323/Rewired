@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using DLS.Description;
 using DLS.Game;
 using DLS.Game.Updates;
@@ -32,6 +33,7 @@ namespace DLS.Graphics
 		static readonly FullScreenMode[] FullScreenModes = { FullScreenMode.Windowed, FullScreenMode.MaximizedWindow, FullScreenMode.FullScreenWindow, FullScreenMode.ExclusiveFullScreen };
 		static readonly string[] SettingsWheelVSyncOptions = { "OFF", "ON" };
 		static readonly string[] SettingsWheelTextOptions = { "NORMAL", "LARGE" };
+		static Task<string[]> simulationDevices;
 		static readonly string[] SettingsWheelRenderingOptions = { "STANDARD", "GPU (BETA)" };
 
 		static readonly Func<string, bool> projectNameValidator = ProjectNameValidator;
@@ -450,8 +452,40 @@ namespace DLS.Graphics
 			RefreshLoadedProjects();
 		}
 
+		// The wheel lists the processor, then the graphics cards that can simulate, each for every circuit
+		// or only where that is faster (GpuMode).
+		static void DrawSimulationSetting(WheelSelectorTheme wheel, string[] devices, Vector2 pos, Vector2 size)
+		{
+			string[] options = new string[devices.Length * 2 + 1];
+			options[0] = simulationDevices is { IsCompleted: true } && devices.Length == 0 ? $"CPU ({GpuSimulator.NoDeviceReason})" : "CPU";
+			for (int i = 0; i < devices.Length; i++)
+			{
+				string name = ShortDeviceName(devices[i]);
+				options[i * 2 + 1] = "AUTO: " + name;
+				options[i * 2 + 2] = "GPU: " + name;
+			}
+
+			int device = Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice);
+			int current = device < 0 ? 0 : device * 2 + (EditedAppSettings.GpuSimulationMode == (int)GpuMode.EveryGate ? 2 : 1);
+			int chosen = UI.WheelSelector(current, options, pos, size, wheel, Anchor.CentreRight, enabled: devices.Length > 0);
+			// A chosen card that is missing right now stays chosen.
+			if (chosen == current) return;
+			EditedAppSettings.GpuSimulationDevice = chosen == 0 ? string.Empty : devices[(chosen - 1) / 2];
+			EditedAppSettings.GpuSimulationMode = (int)(chosen % 2 == 0 ? GpuMode.EveryGate : GpuMode.Auto);
+		}
+
+		static string ShortDeviceName(string name)
+		{
+			foreach (string noise in new[] { "(R)", "(TM)", "NVIDIA ", "AMD ", "Intel ", " Graphics" }) name = name.Replace(noise, "");
+			name = name.Trim();
+			return name.Length > 20 ? name.Substring(0, 20) : name;
+		}
+
 		static void OnSettingsMenuOpened()
 		{
+			// Looking for graphics cards loads their drivers, so it does not hold up the menu.
+			simulationDevices ??= Task.Run(() => GpuSimulator.Devices);
+
 			// Automatically select whichever resolution option is closest to current window size
 			WheelSelectorState resolutionWheelState = UI.GetWheelSelectorState(ID_DisplayResolutionWheel);
 			int closestMatchError = int.MaxValue;
@@ -515,19 +549,44 @@ namespace DLS.Graphics
 			control = Row("VSync", "No tearing; the picture waits for the screen.");
 			EditedAppSettings.VSyncEnabled = UI.WheelSelector(EditedAppSettings.VSyncEnabled ? 1 : 0, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
 
+			string[] devices = simulationDevices is { IsCompletedSuccessfully: true } ? simulationDevices.Result : Array.Empty<string>();
 			control = Row("Text size", null);
 			bool largeText = UI.WheelSelector(EditedAppSettings.LargeText ? 1 : 0, SettingsWheelTextOptions, control, wheelSize, wheel, Anchor.CentreRight) == 1;
 			if (largeText != EditedAppSettings.LargeText) ChooseLargeText(largeText);
 
-			y = Section("PERFORMANCE AND UPDATES", 2, y);
+			y = Section("PERFORMANCE AND UPDATES", devices.Length > 0 ? 4 : 3, y);
 			// An experimental GPU cache; not available where shapes are drawn from meshes, e.g. the browser.
 			bool gpuAvailable = Seb.Vis.Draw.SupportsCachedShapes; // the class: MainMenu has a Draw() method of its own
 			control = Row("Rendering", "GPU: smoother with big circuits.");
 			int renderingSetting = UI.WheelSelector(EditedAppSettings.GpuRendering && gpuAvailable ? 1 : 0, SettingsWheelRenderingOptions, control, wheelSize, wheel, Anchor.CentreRight, enabled: gpuAvailable);
 			if (gpuAvailable) EditedAppSettings.GpuRendering = renderingSetting == 1;
 
+			control = Row("Simulation", "On the processor or, experimentally, a graphics card.");
+			DrawSimulationSetting(wheel, devices, control, wheelSize);
+
+			if (devices.Length > 0)
+			{
+				control = Row("Speed test", string.IsNullOrEmpty(SpeedTest.Report) || bottom <= 0 ? "Compares the processor and the card on the examples." : "The results are in Settings on the start screen.");
+				if (UI.Button(SpeedTest.Running ? "MEASURING..." : "CPU VS GPU", DesktopTheme.Neutral, control, wheelSize, !SpeedTest.Running, false, false, Anchor.CentreRight))
+				{
+					SpeedTest.Start(Array.IndexOf(devices, EditedAppSettings.GpuSimulationDevice) >= 0 ? EditedAppSettings.GpuSimulationDevice : devices[0]);
+				}
+			}
+
 			control = Row("Check for new versions", "Looks for a newer version when Rewired starts.");
 			EditedAppSettings.DisableUpdateCheck = UI.WheelSelector(EditedAppSettings.DisableUpdateCheck ? 0 : 1, SettingsWheelVSyncOptions, control, wheelSize, wheel, Anchor.CentreRight) == 0;
+
+			float resultsHeight = 2.3f + 2 * RowHeight + 0.6f;
+			if (!string.IsNullOrEmpty(SpeedTest.Report) && y - resultsHeight > bottom)
+			{
+				string[] speedLines = SpeedTest.Report.Split('\n');
+				float top = y;
+				y = Section("SPEED TEST", 2, y);
+				for (int i = 0; i < speedLines.Length; i++)
+				{
+					DesktopTheme.Text(speedLines[i].TrimEnd('\r'), new Vector2(left + 1.2f, top - 2.9f - i * 1.2f * DesktopTheme.RowZoom / 1.18f), 0.46f, RewiredUI.SecondaryText);
+				}
+			}
 
 			settingsWhenOpened ??= EditedAppSettings;
 			if (SettingsChanged(EditedAppSettings, settingsWhenOpened.Value))
@@ -600,7 +659,7 @@ namespace DLS.Graphics
 
 		static bool SettingsChanged(AppSettings a, AppSettings b) =>
 			a.ResolutionX != b.ResolutionX || a.ResolutionY != b.ResolutionY || a.fullscreenMode != b.fullscreenMode || a.VSyncEnabled != b.VSyncEnabled ||
-			a.GpuRendering != b.GpuRendering || a.DisableUpdateCheck != b.DisableUpdateCheck;
+			a.GpuRendering != b.GpuRendering || a.GpuSimulationDevice != b.GpuSimulationDevice || a.GpuSimulationMode != b.GpuSimulationMode || a.DisableUpdateCheck != b.DisableUpdateCheck;
 
 		static void DrawKeyBindingsScreen()
 		{

@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in Rewired behaves wrong or crashes.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. English or Polish is fine.
+        A project file that shows the problem is the most useful thing you can attach.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the attached project
+        2. Press run
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Rewired version
+      description: Shown at the bottom of the start screen.
+      placeholder: v0.9.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Linux
+        - Android
+        - Browser
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: Project or screenshots
+      description: Zip the project folder and drag it here, or add screenshots. Circuits with feedback loops, sequential logic or big nested chips are especially helpful.

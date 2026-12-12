@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea that would make Rewired better.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe the feature and what you would use it for. English or Polish is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you do it today?
+      description: Any workaround you use now, or how other simulators handle it.

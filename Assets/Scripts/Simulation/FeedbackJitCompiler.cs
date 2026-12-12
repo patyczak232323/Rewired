@@ -13,7 +13,7 @@ namespace DLS.Simulation
 	// becomes one GateProgram whose sweeps read only the previous delta-cycle state and
 	// write the next one, preserving the deterministic solver's simultaneous-update
 	// semantics. The executor settles it by evaluating only the operations whose inputs
-	// changed (GateProgram.Settle), on every platform: generated code that ran full sweeps
+	// changed (GateProgram.Settle, and LaneProgram for similar gates), on every platform: generated code that ran full sweeps
 	// was about half as fast on the example projects, because a sweep evaluated every gate
 	// although few change. The normal deterministic engine still performs power-on
 	// settling; only after that fixed point is reached is the executor synchronized and
@@ -23,11 +23,16 @@ namespace DLS.Simulation
 		const uint DisconnectedState = 0xFFFF0000u;
 		const int MinPrimitiveNodeCount = 2;
 
-		// Every sweep evaluates the whole program and a deep circuit needs many sweeps before it
-		// settles, so a large program costs far more than simulating only the gates that change.
-		// Larger chips are not compiled as a whole; their smaller feedback subchips (registers,
-		// latches) still are. A 256-byte RAM built from registers ran 40x slower as one program.
-		internal const int MaxPrimitiveNodeCount = 1024;
+		// A chip that is one program costs nothing but the gates that change, and its memory
+		// cells share words (LaneProgram), so a whole RAM should be one. Larger chips are not
+		// compiled as a whole because preparing them takes long; their subchips still are.
+		internal const int MaxPrimitiveNodeCount = 1 << 16;
+
+		// In long arithmetic, such as an ALU, a carry ripples through all the gates and
+		// switches most of them many times over until it settles. Such a subchip runs much
+		// faster as a program of its own, which evaluates each gate once, so a chip that
+		// contains one is not compiled as a whole.
+		const int MaxCombinationalDepth = 30;
 
 		sealed class ProgramHolder
 		{
@@ -119,6 +124,8 @@ namespace DLS.Simulation
 		{
 			if (root == null || root.ChipType != ChipType.Custom) return null;
 
+			if (HasDeepCombinationalPart(root)) return null;
+
 			Stopwatch timer = Stopwatch.StartNew();
 
 			List<SimPin> localPins = new();
@@ -186,7 +193,7 @@ namespace DLS.Simulation
 					outputs[outputIndex] = primitiveOutputSignals[chip.OutputPins[outputIndex]];
 				}
 
-				nodes[nodeIndex] = new CompiledNode(chip.ChipType, inputs, outputs);
+				nodes[nodeIndex] = new CompiledNode(chip.ChipType, inputs, outputs, chip.InternalState);
 			}
 
 			// This accelerator is intentionally reserved for graphs that really contain a
@@ -219,6 +226,20 @@ namespace DLS.Simulation
 				outputConstants,
 				orderedPrimitiveOutputs.Count,
 				timer.Elapsed.TotalMilliseconds);
+		}
+
+		static bool HasDeepCombinationalPart(SimChip chip)
+		{
+			foreach (SimChip sub in chip.SubChips)
+			{
+				if (sub.CompiledExecutor != null)
+				{
+					if (sub.CompiledExecutor.Depth > MaxCombinationalDepth) return true;
+				}
+				else if (HasDeepCombinationalPart(sub)) return true;
+			}
+
+			return false;
 		}
 
 		static void CollectLocalGraph(
@@ -318,6 +339,7 @@ namespace DLS.Simulation
 				ChipType.Merge_1To4Bit or
 				ChipType.Merge_1To8Bit or
 				ChipType.Merge_4To8Bit or
+				ChipType.Rom_256x16 or
 				ChipType.Bus_1Bit or
 				ChipType.Bus_4Bit or
 				ChipType.Bus_8Bit or
@@ -370,6 +392,12 @@ namespace DLS.Simulation
 					program.Copy(node.Outputs[0].Slot, Operand(node.Inputs[0]));
 					break;
 
+				case ChipType.Rom_256x16:
+					// A copy: only the ROMs of the chip being edited can change, and that chip
+					// is never one program.
+					program.Rom(node.Outputs[0].Slot, node.Outputs[1].Slot, Operand(node.Inputs[0]), (uint[])node.Contents.Clone());
+					break;
+
 				case ChipType.BusTerminus_1Bit:
 				case ChipType.BusTerminus_4Bit:
 				case ChipType.BusTerminus_8Bit:
@@ -419,9 +447,12 @@ namespace DLS.Simulation
 			public readonly ChipType Type;
 			public readonly SignalRef[] Inputs;
 			public readonly SignalRef[] Outputs;
+			// Of a ROM.
+			public readonly uint[] Contents;
 
-			public CompiledNode(ChipType type, SignalRef[] inputs, SignalRef[] outputs)
+			public CompiledNode(ChipType type, SignalRef[] inputs, SignalRef[] outputs, uint[] contents)
 			{
+				Contents = contents;
 				Type = type;
 				Inputs = inputs;
 				Outputs = outputs;
@@ -499,6 +530,9 @@ namespace DLS.Simulation
 		public readonly double CompileMilliseconds;
 
 		public readonly GateProgram Program;
+		// Runs Program with similar gates side by side once it has settled; null when the chip
+		// has too few of them.
+		public readonly LaneProgram Lanes;
 
 		public CompiledFeedbackProgram(
 			GateProgram program,
@@ -514,6 +548,7 @@ namespace DLS.Simulation
 			Program = program;
 			this.outputSlots = outputSlots;
 			this.outputConstants = outputConstants;
+			Lanes = LaneProgram.TryCreate(program, scratchCount, Array.FindAll(outputSlots, slot => slot >= 0));
 			ScratchCount = scratchCount;
 			InputCount = inputCount;
 			OutputCount = outputCount;
@@ -570,6 +605,7 @@ namespace DLS.Simulation
 				ChipType.Merge_1To4Bit or
 				ChipType.Merge_1To8Bit or
 				ChipType.Merge_4To8Bit or
+				ChipType.Rom_256x16 or
 				ChipType.Bus_1Bit or
 				ChipType.Bus_4Bit or
 				ChipType.Bus_8Bit or
@@ -593,6 +629,10 @@ namespace DLS.Simulation
 		// settled state that Settle may start from (else every operation is evaluated once).
 		readonly GateProgram.SettleState settleState;
 		bool settled;
+		// Once settled, the gates that share words live in them (after the slots in current)
+		// and their slots are stale until lanes.Unpack. Null: every gate lives in its slot.
+		readonly LaneProgram lanes;
+		bool packed;
 
 		public bool Ready { get; private set; }
 		public bool Disabled => disabled;
@@ -605,7 +645,8 @@ namespace DLS.Simulation
 		{
 			this.program = program;
 			this.primitiveOutputPins = primitiveOutputPins;
-			current = new uint[program.ScratchCount];
+			lanes = fullSweeps ? null : program.Lanes;
+			current = new uint[lanes?.StateLength ?? program.ScratchCount];
 			next = new uint[program.ScratchCount];
 			outputs = new uint[program.OutputCount];
 			lastStableInputs = new uint[program.InputCount];
@@ -626,6 +667,7 @@ namespace DLS.Simulation
 
 			hasStableInputSnapshot = false;
 			settled = false;
+			packed = false;
 			Ready = true;
 		}
 
@@ -637,6 +679,7 @@ namespace DLS.Simulation
 		public void MaterializeState()
 		{
 			if (!Ready) return;
+			if (packed) lanes.Unpack(current);
 
 			int slot = program.InputCount;
 			for (int i = 0; i < primitiveOutputPins.Length && slot < current.Length; i++, slot++)
@@ -652,6 +695,27 @@ namespace DLS.Simulation
 			hasStableInputSnapshot = false;
 			RuntimeActive = false;
 			Ready = false;
+		}
+
+		// Settles gates that keep oscillating, by letting each see the new outputs of the gates
+		// before it in the same sweep: see DeterministicSimulator.SettleOneAtATime.
+		bool SettleOneAtATime()
+		{
+			const int maxSweeps = 64;
+			for (int sweep = 0; sweep < maxSweeps; sweep++)
+			{
+				Array.Copy(current, next, program.ScratchCount);
+				program.RunSweep(current, current);
+
+				bool changed = false;
+				for (int slot = program.InputCount; slot < program.ScratchCount && !changed; slot++)
+				{
+					changed = current[slot] != next[slot];
+				}
+				if (!changed) return true;
+			}
+
+			return false;
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -681,10 +745,29 @@ namespace DLS.Simulation
 				if (unchanged) return true;
 			}
 
-			int maxSweeps = Math.Max(256, program.PrimitiveNodeCount + 64);
+			// As many as a signal needs to pass through every gate of a small chip. In a large one
+			// they lie side by side, and an oscillation should not run on for seconds.
+			int maxSweeps = Math.Clamp(program.PrimitiveNodeCount + 64, 256, 4096);
 			bool converged = false;
 
-			if (settleState != null)
+			if (packed)
+			{
+				// Same result as below, with similar gates side by side; see LaneProgram.
+				for (int i = 0; i < inputCount; i++)
+				{
+					uint state = chip.InputPins[i].State;
+					if (current[i] != state) lanes.SetSlot(current, i, state);
+				}
+
+				sweepCount = lanes.Settle(current, maxSweeps, out converged);
+				if (!converged)
+				{
+					lanes.Unpack(current);
+					packed = false;
+					settled = false;
+				}
+			}
+			else if (settleState != null)
 			{
 				// Same result as the full sweeps below; see GateProgram.Settle.
 				GateProgram gates = program.Program;
@@ -699,6 +782,12 @@ namespace DLS.Simulation
 				// Settle works in current alone; next is only used by the full-sweep loop.
 				sweepCount = gates.Settle(current, settleState, maxSweeps, out converged);
 				settled = converged;
+				if (!converged) GateProgram.ClearMarks(settleState);
+				if (converged && lanes != null)
+				{
+					lanes.Pack(current);
+					packed = true;
+				}
 			}
 			else
 			{
@@ -735,6 +824,12 @@ namespace DLS.Simulation
 				uint[] swap = current;
 				current = next;
 				next = swap;
+			}
+
+			if (!converged)
+			{
+				converged = SettleOneAtATime();
+				settled = converged && settleState != null;
 			}
 
 			LastSweepCount = sweepCount;
