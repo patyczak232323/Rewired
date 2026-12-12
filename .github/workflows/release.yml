@@ -120,6 +120,8 @@ jobs:
           targetPlatform: ${{ matrix.targetPlatform }}
           buildName: DLSRewired
           buildsPath: build
+          # the Linux job edits ProjectSettings.asset just before (IL2CPP)
+          allowDirtyBuild: true
 
       - name: Package build
         shell: bash
