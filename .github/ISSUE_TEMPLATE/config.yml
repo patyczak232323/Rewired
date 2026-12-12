@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Play Rewired in the browser
+    url: https://patyczak232323.github.io/Rewired/play/
+    about: Try it without installing anything.
+  - name: Report a security problem
+    url: https://github.com/patyczak232323/Rewired/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
