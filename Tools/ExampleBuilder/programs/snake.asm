@@ -1,78 +1,97 @@
-; Snake for the Computer example.
-; The screen is 16 x 16; pixel address = 16 * y + x, y counted from the bottom.
+; Snake for the Computer example, on the 64 x 64 screen.
+; A pixel is X, the accumulator, and Y, set beforehand with OUT SETY; y counts from the bottom.
 ; W A S D steer; after a crash any key starts a new game.
+; The snake is kept on the screen itself: the shade of green of every part of the body says
+; which way the next part is, so the tail can follow the body and the snake can grow as long
+; as the screen allows (the RAM only holds where the head and the tail are).
 
-equ DIR   0x00      ; how the head moves: 1 right, 255 left, 16 up, 240 down
-equ NEXT  0x01      ; the direction of the last key press
-equ HEAD  0x02      ; where the head is
-equ HI    0x03      ; the head's place in the ring of body positions (0-31)
-equ TI    0x04      ; the tail's place in the ring
-equ GROW  0x05      ; how many more steps the tail stays put
-equ SCORE 0x06      ; two decimal digits
-equ FOOD  0x07
-equ T0    0x08
-equ CNT   0x09
+equ DIR   0x00      ; how the head moves: 0 right, 1 up, 4 left, 5 down
+equ NEXT  0x01      ; the way of the last key press
+equ HX    0x02      ; the head
+equ HY    0x03
+equ TX    0x04      ; the tail
+equ TY    0x05
+equ GROW  0x06      ; how many more steps the tail stays put
+equ SCORE 0x07      ; two decimal digits
+equ FX    0x08
+equ T0    0x09
 equ T1    0x0A
-equ ATE   0x0B
-equ RING  0x20      ; RAM 0x20-0x3F: the body, oldest (tail) to newest (head)
+equ CNT   0x0B
+equ ATE   0x0C
 
-equ DELAY 60        ; how long the snake waits between steps
-equ BLACK 0x80      ; OUT 128 + colour draws a pixel (colour = rrggbb)
+equ DELAY 24        ; how long the snake waits between steps
+equ GROWBY 3        ; how much longer a piece of food makes it
+equ SETY  64        ; OUT 64: Y = A
+equ CLEAR 32        ; OUT 32: the whole screen black
+equ BLACK 0x80      ; OUT 128 + colour: pixel A, Y gets the colour (rrggbb)
 equ WALL  0x95
-equ GREEN 0x8C
 equ RED   0xB0
 equ FOODCOLOUR 0x30
+equ GORIGHT 0x88    ; the body, by where its next part is: right, up, left, down
+equ GOUP    0x89
+equ GOLEFT  0x8C
+equ GODOWN  0x8D
 
 start:
-        LD 0                ; clear the screen
-clear:  OUT BLACK
-        ADD 1
-        JNZ clear
-        LD 0                ; walls along the bottom and the top
-wall1:  OUT WALL
+        LD 0
+        OUT CLEAR
         ST [T0]
-        ADD 240
+walls1: LD 0                ; the bottom and the top row
+        OUT SETY
+        LD [T0]
+        OUT WALL
+        LD 63
+        OUT SETY
+        LD [T0]
+        OUT WALL
+        ADD 1
+        ST [T0]
+        CMP 64
+        JNZ walls1
+        LD 1
+        ST [T0]
+walls2: OUT SETY            ; the left and the right column
+        LD 0
+        OUT WALL
+        LD 63
         OUT WALL
         LD [T0]
         ADD 1
-        CMP 16
-        JNZ wall1
-        LD 16               ; and along the sides
-wall2:  OUT WALL
-        ADD 15
-        OUT WALL
-        ADD 1
-        CMP 240
-        JNZ wall2
+        ST [T0]
+        CMP 63
+        JNZ walls2
 
-        LD 1                ; a snake of three, going right
+        LD 32               ; a snake of three in the middle, going right
+        ST [HY]
+        ST [TY]
+        OUT SETY
+        LD 30
+        ST [TX]
+        OUT GORIGHT
+        LD 31
+        OUT GORIGHT
+        LD 32
+        ST [HX]
+        OUT GORIGHT
+        LD 0
         ST [DIR]
         ST [NEXT]
-        LD 0
-        ST [TI]
         ST [GROW]
         ST [ATE]
         ST [SCORE]
         OUT 0
-        LD 0x86
-        ST [RING]
-        OUT GREEN
-        LD 0x87
-        ST [RING+1]
-        OUT GREEN
-        LD 0x88
-        ST [RING+2]
-        OUT GREEN
-        ST [HEAD]
-        LD 2
-        ST [HI]
 
 newfood:
         IN 1                ; a random place that is still empty
-        ST [FOOD]
+        AND 63
+        OUT SETY
+        IN 1
+        XOR [HX]
+        AND 63
+        ST [FX]
         IN 2
         JNZ newfood
-        LD [FOOD]
+        LD [FX]
         OUT RED
 
 loop:   LD DELAY            ; wait, watching the keys
@@ -82,21 +101,22 @@ wait:   IN 0
         ST [T1]
         AND 1
         JZ notw
-        LD 16
+        LD 1
         JMP setdir
 notw:   LD [T1]
         AND 2
         JZ nota
-        LD 255
+        LD 4
         JMP setdir
 nota:   LD [T1]
         AND 4
         JZ nots
-        LD 240
+        LD 5
         JMP setdir
-nots:   LD 1
+nots:   LD 0
 setdir: ST [T0]
-        ADD [DIR]           ; turning right round is not allowed
+        XOR [DIR]           ; turning right round is not allowed
+        CMP 4
         JZ nokey
         LD [T0]
         ST [NEXT]
@@ -105,18 +125,48 @@ nokey:  LD [CNT]
         ST [CNT]
         JNZ wait
 
-        LD [NEXT]           ; one step
+        LD [HY]             ; one step: the old head gets the shade of the way it went
+        OUT SETY
+        LD [NEXT]
         ST [DIR]
-        ADD [HEAD]
-        ST [T0]
-        IN 2                ; what is there?
-        JZ move
+        JZ right
+        CMP 1
+        JZ up
+        CMP 4
+        JZ left
+        LD [HX]             ; down
+        OUT GODOWN
+        LD [HY]
+        SUB 1
+        ST [HY]
+        JMP moved
+right:  LD [HX]
+        OUT GORIGHT
+        ADD 1
+        ST [HX]
+        JMP moved
+up:     LD [HX]
+        OUT GOUP
+        LD [HY]
+        ADD 1
+        ST [HY]
+        JMP moved
+left:   LD [HX]
+        OUT GOLEFT
+        SUB 1
+        ST [HX]
+
+moved:  LD [HY]             ; what is there?
+        OUT SETY
+        LD [HX]
+        IN 2
+        JZ head
         CMP FOODCOLOUR
         JNZ dead
-        LD 1                ; food: grow by one and add a point
+        LD 1                ; food: grow and add a point
         ST [ATE]
         LD [GROW]
-        ADD 1
+        ADD GROWBY
         ST [GROW]
         LD [SCORE]
         ADD 1
@@ -129,41 +179,43 @@ nokey:  LD [CNT]
         ST [SCORE]
 shown:  LD [SCORE]
         OUT 0
+head:   LD [HX]             ; draw the new head (Y is still its row)
+        OUT GORIGHT
 
-move:   LD [T0]             ; draw the new head and remember it
-        ST [HEAD]
-        OUT GREEN
-        LD [HI]
-        ADD 1
-        AND 31
-        ST [HI]
-        OR RING
-        ST [T1]
-        LDX [T1]
-        LD [HEAD]
-        ST [X]
-
-        LD [GROW]           ; growing: the tail stays (unless the ring is full)
+        LD [GROW]           ; growing: the tail stays where it is
         JZ erase
-        LD [HI]
-        SUB [TI]
-        AND 31
-        CMP 31
-        JZ erase
-        LD [GROW]
         SUB 1
         ST [GROW]
         JMP tail
-erase:  LD [TI]             ; not growing: the tail moves on
-        OR RING
-        ST [T1]
-        LDX [T1]
-        LD [X]
+erase:  LD [TY]             ; not growing: the tail follows its shade of green
+        OUT SETY
+        LD [TX]
+        IN 2
+        AND 5
+        ST [T0]
+        LD [TX]
         OUT BLACK
-        LD [TI]
+        LD [T0]
+        JZ tright
+        CMP 1
+        JZ tup
+        CMP 4
+        JZ tleft
+        LD [TY]
+        SUB 1
+        ST [TY]
+        JMP tail
+tright: LD [TX]
         ADD 1
-        AND 31
-        ST [TI]
+        ST [TX]
+        JMP tail
+tup:    LD [TY]
+        ADD 1
+        ST [TY]
+        JMP tail
+tleft:  LD [TX]
+        SUB 1
+        ST [TX]
 tail:   LD [ATE]
         JZ loop
         LD 0
