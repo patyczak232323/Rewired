@@ -47,8 +47,7 @@ namespace DLS.Game
 		public void OpenFolder()
 		{
 			Directory.CreateDirectory(Folder);
-			string path = Folder.Replace("\\", "/");
-			Application.OpenURL("file://" + (path.StartsWith("/") ? path : "/" + path));
+			Main.OpenFolder(Folder);
 		}
 
 		// The words of a file, or null and why not.

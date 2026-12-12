@@ -13,6 +13,10 @@ namespace DLS.Description
 	// (hexadecimal), as in Verilog, and 16*0 is sixteen zeros, as in Logisim.
 	//
 	// Binary (.bin): two bytes a word, the low byte first.
+	//
+	// Intel HEX (a .hex file whose lines start with ':', as assemblers and EPROM programmers
+	// write it): its bytes are taken as in a .bin file, two a word, the low byte first.
+	// Text saved as UTF-16 (Notepad's "Unicode") is read too.
 	public static class ProgramFile
 	{
 		public const int MaxWords = 1 << 16;
@@ -23,8 +27,77 @@ namespace DLS.Description
 		public static bool IsProgramFile(string fileName) => Array.IndexOf(extensions, Path.GetExtension(fileName).ToLowerInvariant()) >= 0;
 
 		// Throws InvalidDataException, with a message for the user, if the file makes no sense.
-		public static uint[] Read(string fileName, byte[] contents) =>
-			Path.GetExtension(fileName).ToLowerInvariant() == ".bin" ? ReadBinary(contents) : ReadText(Encoding.UTF8.GetString(contents));
+		public static uint[] Read(string fileName, byte[] contents)
+		{
+			if (Path.GetExtension(fileName).ToLowerInvariant() == ".bin") return ReadBinary(contents);
+			string text = Decode(contents);
+			return IsIntelHex(text) ? ReadIntelHex(text) : ReadText(text);
+		}
+
+		static string Decode(byte[] contents)
+		{
+			if (contents.Length >= 2 && contents[0] == 0xFF && contents[1] == 0xFE) return Encoding.Unicode.GetString(contents, 2, contents.Length - 2);
+			if (contents.Length >= 2 && contents[0] == 0xFE && contents[1] == 0xFF) return Encoding.BigEndianUnicode.GetString(contents, 2, contents.Length - 2);
+			return Encoding.UTF8.GetString(contents);
+		}
+
+		static bool IsIntelHex(string text)
+		{
+			foreach (string line in text.Split('\n'))
+			{
+				string trimmed = line.Trim().TrimStart('\uFEFF');
+				if (trimmed.Length > 0) return trimmed[0] == ':';
+			}
+
+			return false;
+		}
+
+		// Records ":LLAAAATT<data>CC": data (00), end of file (01), and the upper address bits
+		// (02 segment, 04 linear); start addresses (03, 05) mean nothing to a ROM.
+		static uint[] ReadIntelHex(string text)
+		{
+			List<byte> bytes = new();
+			string[] lines = text.Split('\n');
+			int upper = 0;
+			for (int i = 0; i < lines.Length; i++)
+			{
+				string line = lines[i].Trim().TrimStart('\uFEFF');
+				if (line.Length == 0) continue;
+				if (line[0] != ':' || line.Length < 11 || line.Length % 2 == 0) throw NotARecord(i);
+
+				byte[] record = new byte[(line.Length - 1) / 2];
+				for (int k = 0; k < record.Length; k++)
+				{
+					if (!byte.TryParse(line.Substring(1 + k * 2, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out record[k])) throw NotARecord(i);
+				}
+
+				int count = record[0];
+				if (record.Length != count + 5) throw NotARecord(i);
+				byte sum = 0;
+				foreach (byte b in record) sum += b;
+				if (sum != 0) throw new InvalidDataException($"line {i + 1}: the checksum is wrong");
+
+				int address = upper + (record[1] << 8 | record[2]);
+				switch (record[3])
+				{
+					case 0x00:
+						if ((address + count + 1) / 2 > MaxWords) throw new InvalidDataException("the file is too big");
+						while (bytes.Count < address + count) bytes.Add(0);
+						for (int k = 0; k < count; k++) bytes[address + k] = record[4 + k];
+						break;
+					case 0x01:
+						return ReadBinary(bytes.ToArray());
+					case 0x02:
+						upper = (record[4] << 8 | record[5]) << 4;
+						break;
+					case 0x04:
+						upper = (record[4] << 8 | record[5]) << 16;
+						break;
+				}
+			}
+
+			return ReadBinary(bytes.ToArray());
+		}
 
 		// The part of a program that a ROM holds; words past its end are 0.
 		public static uint[] Slice(uint[] words, int start, int length)
@@ -123,6 +196,8 @@ namespace DLS.Description
 
 			return true;
 		}
+
+		static InvalidDataException NotARecord(int line) => new($"line {line + 1}: not an Intel HEX record");
 
 		static InvalidDataException Bad(string token, int line) => new($"line {line + 1}: {token} is not a 16-bit word");
 	}

@@ -135,10 +135,12 @@ namespace DLS.Graphics
 					Save(Project.SaveMode.SaveAs);
 				}
 
-				if (!string.IsNullOrEmpty(saveErrorMessage))
+				// Why SAVE is greyed out, so the name can be fixed rather than guessed at.
+				string problem = string.IsNullOrEmpty(saveErrorMessage) ? SaveNameProblem(inputFieldState.text) : saveErrorMessage;
+				if (!string.IsNullOrEmpty(problem))
 				{
 					Vector2 errorPos = UI.PrevBounds.BottomLeft + Vector2.down * 1.2f;
-					string formatted = UI.LineBreakByCharCount(saveErrorMessage, 45);
+					string formatted = UI.LineBreakByCharCount(problem, 45);
 					UI.DrawText(formatted, theme.FontRegular, theme.FontSizeRegular * 0.68f,
 						errorPos, Anchor.TopLeft, new Color(1f, 0.45f, 0.4f));
 				}
@@ -320,6 +322,14 @@ namespace DLS.Graphics
 		}
 
 		public static bool ValidateChipNameInput(string nameInput) => nameInput.Length <= MaxLengthChipName.Length && !SaveUtils.NameContainsForbiddenChar(nameInput);
+
+		// Why a name cannot be saved, or null when it can (or nothing is typed yet).
+		static string SaveNameProblem(string chipName)
+		{
+			if (string.IsNullOrWhiteSpace(chipName) || IsValidSaveName(chipName)) return null;
+			if (!SaveUtils.ValidFileName(chipName)) return chipName[^1] is ' ' or '.' ? "A name cannot end with a space or a dot." : "This name is reserved by the system.";
+			return Project.ActiveProject.chipLibrary.IsBuiltinChip(chipName) ? "A built-in part already has this name." : "Another chip already has this name.";
+		}
 
 		static bool IsValidSaveName(string chipName)
 		{

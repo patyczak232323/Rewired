@@ -215,6 +215,10 @@ namespace DLS.Game
 			return LoadProject(projectName);
 		}
 
+		// A folder in the system's file browser. The path is turned into a proper file:// address,
+		// so spaces and letters such as ł in the user's name (C:/Users/Bartłomiej K/...) survive.
+		public static void OpenFolder(string path) => Application.OpenURL(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+
 		public static void OpenSaveDataFolderInFileBrowser()
 		{
 			try
@@ -223,9 +227,7 @@ namespace DLS.Game
 
 				if (!Directory.Exists(path)) throw new Exception("Path does not not exist: " + path);
 
-				path = path.Replace("\\", "/");
-				string url = "file://" + (path.StartsWith("/") ? path : "/" + path);
-				Application.OpenURL(url);
+				OpenFolder(path);
 			}
 			catch (Exception e)
 			{
