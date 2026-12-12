@@ -1,0 +1,204 @@
+; Snake for the Computer example: one 16-bit instruction word per line.
+; The words are what the ROM holds; after each one, the assembly it was made from.
+;   Every instruction is one 16-bit word of the program ROM: the high byte says what to do,
+;   the low byte (n) is a number, an address or a port.
+;
+;     high byte = operation << 4 | mode
+;     mode: 0 = the number n itself, 1 = RAM[n], 3 = RAM[X]
+;
+;     NOP            do nothing
+;     LD   v         A = v                      (Z)
+;     ADD  v         A = A + v                  (Z, C = carry)
+;     SUB  v         A = A - v                  (Z, C = 1 when A >= v)
+;     AND  v         A = A AND v                (Z)
+;     OR   v         A = A OR v                 (Z)
+;     XOR  v         A = A XOR v                (Z)
+;     IN   p         A = input port p           (Z)
+;     CMP  v         like SUB, but A stays      (Z, C)
+;     ST   [n]/[X]   RAM = A
+;     LDX  v         X = v
+;     OUT  p         output port p = A
+;     JMP  n         jump to n
+;     JZ / JNZ / JC  jump if Z / not Z / C
+;
+;     v is written  5  (the number), [5] (RAM[5]) or [X] (RAM[X]).
+;
+;   Ports of the Computer: IN 0 = keys (bit 0 W, 1 A, 2 S, 3 D), IN 1 = a random number,
+;   IN 2 = colour of the screen pixel A (rrggbb). OUT 0 = score display (two decimal digits),
+;   OUT 128 + colour = set screen pixel A to colour (rrggbb).
+;
+; Snake for the Computer example.
+; The screen is 16 x 16; pixel address = 16 * y + x, y counted from the bottom.
+; W A S D steer; after a crash any key starts a new game.
+;
+; equ DIR   0x00      ; how the head moves: 1 right, 255 left, 16 up, 240 down
+; equ NEXT  0x01      ; the direction of the last key press
+; equ HEAD  0x02      ; where the head is
+; equ HI    0x03      ; the head's place in the ring of body positions (0-31)
+; equ TI    0x04      ; the tail's place in the ring
+; equ GROW  0x05      ; how many more steps the tail stays put
+; equ SCORE 0x06      ; two decimal digits
+; equ FOOD  0x07
+; equ T0    0x08
+; equ CNT   0x09
+; equ T1    0x0A
+; equ ATE   0x0B
+; equ RING  0x20      ; RAM 0x20-0x3F: the body, oldest (tail) to newest (head)
+;
+; equ DELAY 60        ; how long the snake waits between steps
+; equ BLACK 0x80      ; OUT 128 + colour draws a pixel (colour = rrggbb)
+; equ WALL  0x95
+; equ GREEN 0x8C
+; equ RED   0xB0
+; equ FOODCOLOUR 0x30
+;
+1000    ;   0  start: LD 0                ; clear the screen
+B080    ;   1  clear:  OUT BLACK
+2001    ;   2          ADD 1
+E001    ;   3          JNZ clear
+1000    ;   4          LD 0                ; walls along the bottom and the top
+B095    ;   5  wall1:  OUT WALL
+9108    ;   6          ST [T0]
+20F0    ;   7          ADD 240
+B095    ;   8          OUT WALL
+1108    ;   9          LD [T0]
+2001    ;  10          ADD 1
+8010    ;  11          CMP 16
+E005    ;  12          JNZ wall1
+1010    ;  13          LD 16               ; and along the sides
+B095    ;  14  wall2:  OUT WALL
+200F    ;  15          ADD 15
+B095    ;  16          OUT WALL
+2001    ;  17          ADD 1
+80F0    ;  18          CMP 240
+E00E    ;  19          JNZ wall2
+;
+1001    ;  20          LD 1                ; a snake of three, going right
+9100    ;  21          ST [DIR]
+9101    ;  22          ST [NEXT]
+1000    ;  23          LD 0
+9104    ;  24          ST [TI]
+9105    ;  25          ST [GROW]
+910B    ;  26          ST [ATE]
+9106    ;  27          ST [SCORE]
+B000    ;  28          OUT 0
+1086    ;  29          LD 0x86
+9120    ;  30          ST [RING]
+B08C    ;  31          OUT GREEN
+1087    ;  32          LD 0x87
+9121    ;  33          ST [RING+1]
+B08C    ;  34          OUT GREEN
+1088    ;  35          LD 0x88
+9122    ;  36          ST [RING+2]
+B08C    ;  37          OUT GREEN
+9102    ;  38          ST [HEAD]
+1002    ;  39          LD 2
+9103    ;  40          ST [HI]
+;
+7001    ;  41  newfood: IN 1                ; a random place that is still empty
+9107    ;  42          ST [FOOD]
+7002    ;  43          IN 2
+E029    ;  44          JNZ newfood
+1107    ;  45          LD [FOOD]
+B0B0    ;  46          OUT RED
+;
+103C    ;  47  loop:   LD DELAY            ; wait, watching the keys
+9109    ;  48          ST [CNT]
+7000    ;  49  wait:   IN 0
+D048    ;  50          JZ nokey
+910A    ;  51          ST [T1]
+4001    ;  52          AND 1
+D038    ;  53          JZ notw
+1010    ;  54          LD 16
+C043    ;  55          JMP setdir
+110A    ;  56  notw:   LD [T1]
+4002    ;  57          AND 2
+D03D    ;  58          JZ nota
+10FF    ;  59          LD 255
+C043    ;  60          JMP setdir
+110A    ;  61  nota:   LD [T1]
+4004    ;  62          AND 4
+D042    ;  63          JZ nots
+10F0    ;  64          LD 240
+C043    ;  65          JMP setdir
+1001    ;  66  nots:   LD 1
+9108    ;  67  setdir: ST [T0]
+2100    ;  68          ADD [DIR]           ; turning right round is not allowed
+D048    ;  69          JZ nokey
+1108    ;  70          LD [T0]
+9101    ;  71          ST [NEXT]
+1109    ;  72  nokey:  LD [CNT]
+3001    ;  73          SUB 1
+9109    ;  74          ST [CNT]
+E031    ;  75          JNZ wait
+;
+1101    ;  76          LD [NEXT]           ; one step
+9100    ;  77          ST [DIR]
+2102    ;  78          ADD [HEAD]
+9108    ;  79          ST [T0]
+7002    ;  80          IN 2                ; what is there?
+D064    ;  81          JZ move
+8030    ;  82          CMP FOODCOLOUR
+E08A    ;  83          JNZ dead
+1001    ;  84          LD 1                ; food: grow by one and add a point
+910B    ;  85          ST [ATE]
+1105    ;  86          LD [GROW]
+2001    ;  87          ADD 1
+9105    ;  88          ST [GROW]
+1106    ;  89          LD [SCORE]
+2001    ;  90          ADD 1
+9106    ;  91          ST [SCORE]
+400F    ;  92          AND 0x0F
+800A    ;  93          CMP 10
+E062    ;  94          JNZ shown
+1106    ;  95          LD [SCORE]
+2006    ;  96          ADD 6
+9106    ;  97          ST [SCORE]
+1106    ;  98  shown:  LD [SCORE]
+B000    ;  99          OUT 0
+;
+1108    ; 100  move:   LD [T0]             ; draw the new head and remember it
+9102    ; 101          ST [HEAD]
+B08C    ; 102          OUT GREEN
+1103    ; 103          LD [HI]
+2001    ; 104          ADD 1
+401F    ; 105          AND 31
+9103    ; 106          ST [HI]
+5020    ; 107          OR RING
+910A    ; 108          ST [T1]
+A10A    ; 109          LDX [T1]
+1102    ; 110          LD [HEAD]
+9300    ; 111          ST [X]
+;
+1105    ; 112          LD [GROW]           ; growing: the tail stays (unless the ring is full)
+D07B    ; 113          JZ erase
+1103    ; 114          LD [HI]
+3104    ; 115          SUB [TI]
+401F    ; 116          AND 31
+801F    ; 117          CMP 31
+D07B    ; 118          JZ erase
+1105    ; 119          LD [GROW]
+3001    ; 120          SUB 1
+9105    ; 121          ST [GROW]
+C085    ; 122          JMP tail
+1104    ; 123  erase:  LD [TI]             ; not growing: the tail moves on
+5020    ; 124          OR RING
+910A    ; 125          ST [T1]
+A10A    ; 126          LDX [T1]
+1300    ; 127          LD [X]
+B080    ; 128          OUT BLACK
+1104    ; 129          LD [TI]
+2001    ; 130          ADD 1
+401F    ; 131          AND 31
+9104    ; 132          ST [TI]
+110B    ; 133  tail:   LD [ATE]
+D02F    ; 134          JZ loop
+1000    ; 135          LD 0
+910B    ; 136          ST [ATE]
+C029    ; 137          JMP newfood
+;
+7000    ; 138  dead:   IN 0                ; crashed: wait for a key, then start again
+E08A    ; 139          JNZ dead
+7000    ; 140  dead2:  IN 0
+D08C    ; 141          JZ dead2
+C000    ; 142          JMP start

@@ -1,0 +1,437 @@
+name: Unofficial All-Platform Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - ".github/workflows/unofficial-build.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unofficial-all-platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.label }}
+    runs-on: [self-hosted, trusted]
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - targetPlatform: StandaloneWindows64
+            label: Windows x64
+            packageName: DLSRewired-Windows-x64
+          - targetPlatform: StandaloneLinux64
+            label: Linux x86_64
+            packageName: DLSRewired-Linux-x86_64
+
+    steps:
+      - name: Restore workspace ownership
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Keep Unity's Library folder between jobs on this runner instead of
+          # restoring it from the GitHub cache; the next step removes everything else.
+          clean: false
+
+      - name: Remove untracked files except Unity Library
+        shell: bash
+        run: git clean -ffdx -e /Library
+
+      - name: Verify Unity CI secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          missing=0
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Compile the Linux player to machine code (IL2CPP)
+        if: matrix.targetPlatform == 'StandaloneLinux64'
+        shell: bash
+        run: |
+          # The simulation runs about twice as fast as under Mono's JIT. Windows stays on Mono:
+          # its IL2CPP player can only be built on Windows.
+          settings=ProjectSettings/ProjectSettings.asset
+          perl -0pi -e 's/(\n  scriptingBackend:\n    Standalone: )\d/${1}1/; s/(\n  il2cppCompilerConfiguration:\n    Standalone: )\d/${1}2/; s/(\n  il2cppCodeGeneration:\n    Standalone: )\d/${1}0/' "$settings"
+          grep -A1 -E '^  (scriptingBackend|il2cppCompilerConfiguration|il2cppCodeGeneration):' "$settings"
+          grep -A1 '^  scriptingBackend:' "$settings" | grep -q 'Standalone: 1'
+
+      - name: Build with Unity
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: ${{ matrix.targetPlatform }}
+          buildName: DLSRewired
+          buildsPath: build
+          # the Linux job edits ProjectSettings.asset just before (IL2CPP)
+          allowDirtyBuild: true
+
+      - name: Package build
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_dir="build/${{ matrix.targetPlatform }}"
+          if [ ! -d "$build_dir" ]; then
+            echo "::error::Expected build directory not found: $build_dir"
+            find build -maxdepth 3 -type f -print || true
+            exit 1
+          fi
+          # tar keeps the Linux executable bit; the publish job turns it into the release zip.
+          # IL2CPP leaves its debug files next to the player; they are not part of the game.
+          tar -C "$build_dir" --exclude='./*_BackUpThisFolder_ButDontShipItWithYourGame' -cf "$GITHUB_WORKSPACE/${{ matrix.packageName }}.tar" .
+
+      - name: Upload packaged build
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.packageName }}
+          path: ${{ matrix.packageName }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          # Unity runs in Docker as root and also writes into the action's own folder under
+          # _work/_actions, which the runner must delete before the next job can start.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+  android:
+    name: Android ARM64
+    runs-on: [self-hosted, trusted]
+    timeout-minutes: 80
+
+    steps:
+      - name: Restore workspace ownership
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Keep Unity's Library folder between jobs on this runner instead of
+          # restoring it from the GitHub cache; the next step removes everything else.
+          clean: false
+          # The full history: the version code below counts its commits.
+          fetch-depth: 0
+
+      - name: Remove untracked files except Unity Library
+        shell: bash
+        run: git clean -ffdx -e /Library
+
+      - name: Verify Unity CI secrets
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          missing=0
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Verify Android signing secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEYALIAS_NAME: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          ANDROID_KEYALIAS_PASS: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+        run: |
+          # Every APK is signed with the Rewired release key, so one installs over another.
+          # Unity's debug key would make Android refuse to update the installed app.
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEYALIAS_NAME ANDROID_KEYALIAS_PASS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name (the Android release key, see CONTRIBUTING.md)"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Android version code
+        id: version_code
+        shell: bash
+        run: |
+          # The number of commits on the branch: it grows with every release and every
+          # unofficial build, so Android always accepts the newer APK as an update.
+          echo "code=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build Android APK
+        id: android_build_primary
+        continue-on-error: true
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: Android
+          androidExportType: androidPackage
+          androidKeystoreName: rewired.keystore
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+          androidVersionCode: ${{ steps.version_code.outputs.code }}
+          buildName: DLSRewired
+          buildsPath: build
+
+      - name: Clean transient Unity build state after failure
+        if: steps.android_build_primary.outcome == 'failure'
+        shell: bash
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" -w /w alpine:3.20 rm -rf Library/Bee Library/BuildCache build
+          # The failed build leaves files behind (the decoded keystore, Assets/Editor, changed
+          # ProjectSettings), and unity-builder refuses to build again on a dirty checkout.
+          # Unity writes them as root, so hand them back to the runner user first.
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3.20 chown -R "$owner" /w
+          git checkout -- .
+          git clean -fd
+          git status --short
+          mkdir -p build
+
+      - name: Retry Android APK build once
+        if: steps.android_build_primary.outcome == 'failure'
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: Android
+          androidExportType: androidPackage
+          androidKeystoreName: rewired.keystore
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEYALIAS_NAME }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYALIAS_PASS }}
+          androidVersionCode: ${{ steps.version_code.outputs.code }}
+          buildName: DLSRewired
+          buildsPath: build
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find build -type f -name '*.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            echo "::error::Android APK not found"
+            find build -maxdepth 4 -type f -print || true
+            exit 1
+          fi
+          cp "$apk" DLSRewired-Android-arm64.apk
+          ls -lh DLSRewired-Android-arm64.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-DLSRewired-Android-arm64
+          path: DLSRewired-Android-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Restore workspace ownership
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          # Unity runs in Docker as root and also writes into the action's own folder under
+          # _work/_actions, which the runner must delete before the next job can start.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+      - name: Remove the signing key from the runner
+        if: always()
+        shell: bash
+        run: |
+          # unity-builder writes the decoded keystore into the project folder.
+          find . -maxdepth 2 -name 'rewired.keystore' -print -delete || true
+
+  # The WebGL editor image is large; the runners' Docker keeps its images on the RAID array
+  # (/mnt/raid/github-runners-docker), so it no longer fills the system disk.
+  webgl:
+    name: WebGL (browser)
+    runs-on: [self-hosted, trusted]
+    timeout-minutes: 90
+
+    steps:
+      - name: Restore workspace ownership
+        shell: bash
+        run: |
+          # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Keep Unity's Library folder between jobs on this runner instead of
+          # restoring it from the GitHub cache; the next step removes everything else.
+          clean: false
+
+      - name: Remove untracked files except Unity Library
+        shell: bash
+        run: git clean -ffdx -e /Library
+
+      - name: Build with Unity
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: WebGL
+          buildName: DLSRewired
+          buildsPath: build
+
+      - name: Package build
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C build/WebGL -cf "$GITHUB_WORKSPACE/DLSRewired-WebGL.tar" .
+
+      - name: Upload packaged build
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-DLSRewired-WebGL
+          path: DLSRewired-WebGL.tar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Restore workspace ownership
+        if: always()
+        shell: bash
+        run: |
+          # Unity runs in Docker and also writes into the action's own folder under
+          # _work/_actions, which the runner must delete before the next job can start.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+  release:
+    name: Publish one unofficial release
+    runs-on: [self-hosted, trusted]
+    needs: [desktop, android, webgl]
+    # A manual run on another branch only checks that every platform builds.
+    # WebGL is experimental: a failed WebGL build must not block the other platforms.
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.desktop.result == 'success' && needs.android.result == 'success' }}
+
+    steps:
+      - name: Download all builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Package desktop builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for archive in release-assets/*.tar; do
+            name="$(basename "$archive" .tar)"
+            mkdir -p "unpacked/$name"
+            tar -xf "$archive" -C "unpacked/$name"
+            (cd "unpacked/$name" && zip -qr "$GITHUB_WORKSPACE/release-assets/$name.zip" .)
+            rm "$archive"
+          done
+
+      - name: Publish all platforms together
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: android-unofficial
+          TITLE: Rewired — Unofficial
+          NOTES: Unofficial development build of Rewired for Windows x64, Linux x86_64, WebGL (browser) and Android ARM64. All files come from the same commit and workflow run.
+        run: |
+          set -euo pipefail
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh api \
+              --method PATCH \
+              "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
+              -f sha="$GITHUB_SHA" \
+              -F force=true
+            gh release edit "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --prerelease \
+              --notes "$NOTES"
+          else
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --prerelease \
+              --notes "$NOTES"
+          fi
+
+          assets=(
+            release-assets/DLSRewired-Windows-x64.zip
+            release-assets/DLSRewired-Linux-x86_64.zip
+            release-assets/DLSRewired-Android-arm64.apk
+          )
+          if [ -f release-assets/DLSRewired-WebGL.zip ]; then
+            assets+=(release-assets/DLSRewired-WebGL.zip)
+          else
+            echo "::warning::WebGL was not built; publishing the other platforms only."
+          fi
+
+          gh release upload "$TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
