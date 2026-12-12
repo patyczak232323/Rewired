@@ -38,6 +38,31 @@ namespace DLS.Tests
 			}
 		}
 
+		// The editor orders a chip's pins by where they stand (top to bottom, then left to right)
+		// and saves them that way; the files must already be in that order, or the order of the
+		// pins would change (and the chip count as changed) the moment it is opened.
+		[Test]
+		public void PinsAreInTheEditorsOrder([ValueSource(nameof(Projects))] string projectName)
+		{
+			foreach (ChipDescription chip in SavedChips.LoadProject(projectName).chips)
+			{
+				foreach (PinDescription[] pins in new[] { chip.InputPins, chip.OutputPins })
+				{
+					PinDescription[] sorted = pins.OrderByDescending(p => p.Position.y).ThenBy(p => p.Position.x).ToArray();
+					CollectionAssert.AreEqual(sorted.Select(p => p.ID), pins.Select(p => p.ID), chip.Name);
+				}
+			}
+		}
+
+		// No collection of an example may take the name of one the editor already has.
+		[Test]
+		public void CollectionsHaveTheirOwnNames([ValueSource(nameof(Projects))] string projectName)
+		{
+			ProjectDescription project = Serializer.DeserializeProjectDescription(File.ReadAllText(Path.Combine(SavedChips.ProjectFolder(projectName), "ProjectDescription.json")));
+			string[] names = project.ChipCollections.Select(c => c.Name).ToArray();
+			CollectionAssert.AllItemsAreUnique(names);
+		}
+
 		[Test]
 		public void BundledProjectsAreComplete([ValueSource(nameof(Projects))] string projectName)
 		{

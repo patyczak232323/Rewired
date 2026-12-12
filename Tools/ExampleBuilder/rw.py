@@ -322,7 +322,14 @@ class Chip:
         self.displays.append((part.id, x, y, scale))
 
     # ---- the chip as seen from outside ----
+    def sort_pins(self):
+        # the editor orders a chip's pins by where they are, top to bottom (then left to
+        # right), and saves them in that order
+        self.ins.sort(key=lambda q: (-q.y, q.x))
+        self.outs.sort(key=lambda q: (-q.y, q.x))
+
     def desc(self):
+        self.sort_pins()
         ins = [(p.name, p.id, p.bits) for p in self.ins]
         outs = [(p.name, p.id, p.bits) for p in self.outs]
         if self._size:

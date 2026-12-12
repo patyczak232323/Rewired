@@ -51,7 +51,7 @@
       "IsCollection": true
     },
     {
-      "Name": "MEMORY",
+      "Name": "FLIP-FLOPS",
       "IsCollection": true
     },
     {
@@ -165,7 +165,7 @@
         "D FLIP-FLOP"
       ],
       "IsToggledOpen": false,
-      "Name": "MEMORY"
+      "Name": "FLIP-FLOPS"
     },
     {
       "Chips": [

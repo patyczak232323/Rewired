@@ -85,11 +85,11 @@
         },
         {
           "PinColour": 0,
-          "PinID": 25
+          "PinID": 21
         },
         {
           "PinColour": 0,
-          "PinID": 21
+          "PinID": 25
         },
         {
           "PinColour": 0,
@@ -125,7 +125,7 @@
         "PinOwnerID": 1
       },
       "TargetPinAddress": {
-        "PinID": 4,
+        "PinID": 1,
         "PinOwnerID": 5
       },
       "ConnectionType": 0,
@@ -156,7 +156,7 @@
         "PinOwnerID": 2
       },
       "TargetPinAddress": {
-        "PinID": 3,
+        "PinID": 2,
         "PinOwnerID": 5
       },
       "ConnectionType": 0,
@@ -187,7 +187,7 @@
         "PinOwnerID": 3
       },
       "TargetPinAddress": {
-        "PinID": 2,
+        "PinID": 3,
         "PinOwnerID": 5
       },
       "ConnectionType": 0,
@@ -218,7 +218,7 @@
         "PinOwnerID": 4
       },
       "TargetPinAddress": {
-        "PinID": 1,
+        "PinID": 4,
         "PinOwnerID": 5
       },
       "ConnectionType": 0,
@@ -314,7 +314,7 @@
     },
     {
       "SourcePinAddress": {
-        "PinID": 25,
+        "PinID": 21,
         "PinOwnerID": 5
       },
       "TargetPinAddress": {
@@ -337,7 +337,7 @@
     },
     {
       "SourcePinAddress": {
-        "PinID": 21,
+        "PinID": 25,
         "PinOwnerID": 5
       },
       "TargetPinAddress": {

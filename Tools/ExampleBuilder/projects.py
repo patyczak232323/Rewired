@@ -21,7 +21,7 @@ def basics():
     p.collections = [
         ("GATES", ["NOT", "AND", "OR", "XOR", "MUX", "AND 3", "OR 4"]),
         ("ADDING", ["HALF ADDER", "FULL ADDER", "ADDER 4"]),
-        ("MEMORY", ["SR LATCH", "D LATCH", "D FLIP-FLOP"]),
+        ("FLIP-FLOPS", ["SR LATCH", "D LATCH", "D FLIP-FLOP"]),
         ("COUNTING", ["COUNTER BIT", "COUNTER 4", "DECADE COUNTER", "7-SEG DECODER"]),
     ]
     return p
@@ -38,9 +38,9 @@ def clock():
         p.add(f(p))
     p.collections = [
         ("GATES", ["NOT", "AND", "OR", "XOR", "AND 3", "OR 4"]),
-        ("MEMORY", ["D LATCH", "D FLIP-FLOP"]),
+        ("FLIP-FLOPS", ["D LATCH", "D FLIP-FLOP"]),
         ("COUNTING", ["COUNTER BIT", "COUNTER 4", "DECADE COUNTER", "MOD 6 COUNTER", "COUNTER 60", "COUNTER 24"]),
-        ("DISPLAY", ["7-SEG DECODER", "DIGIT"]),
+        ("DIGITS", ["7-SEG DECODER", "DIGIT"]),
     ]
     return p
 
@@ -67,7 +67,7 @@ def computer():
         ("GATES", ["NOT", "AND", "OR", "XOR", "MUX", "AND 3", "OR 4"]),
         ("8 BITS", ["AND 8", "OR 8", "XOR 8", "MUX 8", "SELECT 4", "SELECT 8"]),
         ("ARITHMETIC", ["HALF ADDER", "FULL ADDER", "ADDER 4", "ADDER 8", "INC 8", "IS ZERO", "ALU"]),
-        ("MEMORY", ["D LATCH", "D FLIP-FLOP", "BIT", "REGISTER 8", "RAM 8", "RAM 64"]),
+        ("REGISTERS", ["D LATCH", "D FLIP-FLOP", "BIT", "REGISTER 8", "RAM 8", "RAM 64"]),
         ("CPU", ["DECODER 2", "DECODER 3", "DECODER 4", "CONTROL UNIT", "PROGRAM COUNTER", "CPU"]),
         ("DEVICES", ["RANDOM", "7-SEG DECODER", "DIGIT", "SCREEN", "SCORE"]),
     ]

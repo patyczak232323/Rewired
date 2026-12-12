@@ -16,17 +16,6 @@
   },
   "InputPins": [
     {
-      "Name": "CLK",
-      "ID": 1,
-      "Position": {
-        "x": -8.0,
-        "y": -6.0
-      },
-      "BitCount": 1,
-      "Colour": 2,
-      "ValueDisplayMode": 0
-    },
-    {
       "Name": "RESET",
       "ID": 2,
       "Position": {
@@ -35,6 +24,17 @@
       },
       "BitCount": 1,
       "Colour": 0,
+      "ValueDisplayMode": 0
+    },
+    {
+      "Name": "CLK",
+      "ID": 1,
+      "Position": {
+        "x": -8.0,
+        "y": -6.0
+      },
+      "BitCount": 1,
+      "Colour": 2,
       "ValueDisplayMode": 0
     }
   ],

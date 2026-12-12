@@ -46,7 +46,7 @@
       "IsCollection": true
     },
     {
-      "Name": "MEMORY",
+      "Name": "FLIP-FLOPS",
       "IsCollection": true
     },
     {
@@ -54,7 +54,7 @@
       "IsCollection": true
     },
     {
-      "Name": "DISPLAY",
+      "Name": "DIGITS",
       "IsCollection": true
     }
   ],
@@ -153,7 +153,7 @@
         "D FLIP-FLOP"
       ],
       "IsToggledOpen": false,
-      "Name": "MEMORY"
+      "Name": "FLIP-FLOPS"
     },
     {
       "Chips": [
@@ -173,7 +173,7 @@
         "DIGIT"
       ],
       "IsToggledOpen": false,
-      "Name": "DISPLAY"
+      "Name": "DIGITS"
     }
   ],
   "StartupChipName": "DIGITAL CLOCK"

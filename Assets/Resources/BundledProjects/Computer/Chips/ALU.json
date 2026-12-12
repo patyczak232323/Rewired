@@ -27,6 +27,17 @@
       "ValueDisplayMode": 0
     },
     {
+      "Name": "B ONLY",
+      "ID": 4,
+      "Position": {
+        "x": -14.0,
+        "y": 3.5
+      },
+      "BitCount": 1,
+      "Colour": 5,
+      "ValueDisplayMode": 0
+    },
+    {
       "Name": "B",
       "ID": 2,
       "Position": {
@@ -43,17 +54,6 @@
       "Position": {
         "x": -14.0,
         "y": -5.0
-      },
-      "BitCount": 1,
-      "Colour": 5,
-      "ValueDisplayMode": 0
-    },
-    {
-      "Name": "B ONLY",
-      "ID": 4,
-      "Position": {
-        "x": -14.0,
-        "y": 3.5
       },
       "BitCount": 1,
       "Colour": 5,
@@ -84,17 +84,6 @@
   ],
   "OutputPins": [
     {
-      "Name": "RESULT",
-      "ID": 18,
-      "Position": {
-        "x": 12.0,
-        "y": 0.5
-      },
-      "BitCount": 8,
-      "Colour": 0,
-      "ValueDisplayMode": 0
-    },
-    {
       "Name": "CARRY",
       "ID": 19,
       "Position": {
@@ -102,6 +91,17 @@
         "y": 6.5
       },
       "BitCount": 1,
+      "Colour": 0,
+      "ValueDisplayMode": 0
+    },
+    {
+      "Name": "RESULT",
+      "ID": 18,
+      "Position": {
+        "x": 12.0,
+        "y": 0.5
+      },
+      "BitCount": 8,
       "Colour": 0,
       "ValueDisplayMode": 0
     },
@@ -201,11 +201,11 @@
       "OutputPinColourInfo": [
         {
           "PinColour": 0,
-          "PinID": 9
+          "PinID": 10
         },
         {
           "PinColour": 0,
-          "PinID": 10
+          "PinID": 9
         }
       ],
       "MirrorX": false,
@@ -1147,7 +1147,7 @@
         },
         {
           "x": 4.0,
-          "y": 6.375
+          "y": 5.625
         },
         {
           "x": 4.0,
@@ -1384,14 +1384,6 @@
         {
           "x": 0,
           "y": 0
-        },
-        {
-          "x": 11.125,
-          "y": 5.5
-        },
-        {
-          "x": 11.125,
-          "y": 6.5
         },
         {
           "x": 0,

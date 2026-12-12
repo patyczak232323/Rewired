@@ -131,17 +131,17 @@ def full_adder(p):
 
 
 def adder4(p):
-    # Four full adders; the carry ripples from bit 0 (top) down to bit 3.
+    # Four full adders, bit 3 at the top; the carry ripples up from bit 0.
     c = Chip("ADDER 4", "arith")
-    ci = c.input("CIN", -4.0, 2.5)
-    fa = []
-    ins = []
-    for i in range(4):
-        y = 1.5 - i * 1.5
-        ins.append((c.input(f"A{i}", -4.0, y + 0.25), c.input(f"B{i}", -4.0, y - 0.25)))
-        fa.append(c.add(p.descs["FULL ADDER"], 0, y))
-    outs = [c.output(f"S{i}", 4.0, 1.75 - i * 1.5) for i in range(4)]
-    co = c.output("COUT", 4.0, -4.0)
+    fa = {}
+    ins = {}
+    for i in (3, 2, 1, 0):
+        y = -2.25 + i * 1.5
+        ins[i] = (c.input(f"A{i}", -4.0, y + 0.25), c.input(f"B{i}", -4.0, y - 0.25))
+        fa[i] = c.add(p.descs["FULL ADDER"], 0, y)
+    ci = c.input("CIN", -4.0, -3.25)
+    co = c.output("COUT", 4.0, 3.25)
+    outs = {i: c.output(f"S{i}", 4.0, -2.0 + i * 1.5) for i in (3, 2, 1, 0)}
     c.wire(ci, fa[0]["CIN"])
     for i in range(4):
         c.wire(ins[i][0], fa[i]["A"])
@@ -150,11 +150,6 @@ def adder4(p):
         if i < 3:
             c.wire(fa[i]["COUT"], fa[i + 1]["CIN"])
     c.wire(fa[3]["COUT"], co)
-    # outside, the pins are in the order of the bits of two 4-bit numbers (high bit first)
-    order = [f"A{i}" for i in (3, 2, 1, 0)] + [f"B{i}" for i in (3, 2, 1, 0)] + ["CIN"]
-    c.ins.sort(key=lambda q: order.index(q.name))
-    order = ["COUT"] + [f"S{i}" for i in (3, 2, 1, 0)]
-    c.outs.sort(key=lambda q: order.index(q.name))
     return c
 
 
@@ -341,10 +336,11 @@ def seven_seg_decoder(p):
     names = ["8", "4", "4'", "2", "2'", "1", "1'"]
     rx = dict(zip(names, (-10.0, -9.5, -7.0, -6.5, -4.0, -3.5, -1.0)))
     top = 4.0
-    i8 = c.input("8", -12.5, top + 2.0)
-    i4 = c.input("4", -12.5, top + 1.25)
-    i2 = c.input("2", -12.5, top + 0.5)
-    i1 = c.input("1", -12.5, top - 0.25)
+    # the inputs in the order of a counter's outputs (1 at the top)
+    i1 = c.input("1", -12.5, top + 2.0)
+    i2 = c.input("2", -12.5, top + 1.25)
+    i4 = c.input("4", -12.5, top + 0.5)
+    i8 = c.input("8", -12.5, top - 0.25)
     n4 = c.add(p.descs["NOT"], -8.25, top - 1.0)
     n2 = c.add(p.descs["NOT"], -5.25, top - 1.0)
     n1 = c.add(p.descs["NOT"], -2.25, top - 1.0)
@@ -357,8 +353,8 @@ def seven_seg_decoder(p):
         ("A", ["8", "2", ("4", "1"), ("4'", "1'")]),
         ("B", ["4'", ("2'", "1'"), ("2", "1")]),
         ("C", ["4", "2'", "1"]),
-        ("E", [("4'", "1'"), ("2", "1'")]),
         ("D", ["8", "E", ("4'", "2"), ("4", "2'", "1")]),
+        ("E", [("4'", "1'"), ("2", "1'")]),
         ("F", ["8", ("2'", "1'"), ("4", "2'"), ("4", "1'")]),
         ("G", ["8", ("4'", "2"), ("4", "2'"), ("2", "1'")]),
     ]
@@ -388,9 +384,6 @@ def seven_seg_decoder(p):
     c.wire(e_out, outs["E"], d_pin)
     for k in names:
         c.wire(src[k], *taps[k], rail=rx[k])
-    # outside, the pins are in the order of a counter's outputs and of the display's inputs
-    c.ins.sort(key=lambda q: int(q.name))
-    c.outs.sort(key=lambda q: q.name)
     return c
 
 
@@ -411,18 +404,16 @@ def basics_demo(p):
     for g, o in zip((g_not, g_and, g_or, g_xor), outs):
         c.wire(g["OUT"], o)
     # 2. adding two numbers
-    x = c.input("X", -12.0, 2.125, bits=4, display=1)
-    y = c.input("Y", -12.0, 0.625, bits=4, display=1)
-    sx = c.add(p.descs["4-1BIT"], -9.25, 2.125)
-    sy = c.add(p.descs["4-1BIT"], -9.25, 0.625)
+    x = c.input("X", -14.0, 2.25, bits=4, display=1)
+    y = c.input("Y", -14.0, 0.0, bits=4, display=1)
+    sx = c.add(p.descs["4-1BIT"], -11.25, 2.25)
+    sy = c.add(p.descs["4-1BIT"], -11.25, 0.0)
     add = c.add(p.descs["ADDER 4"], -5.0, 1.0)
     m = c.add(p.descs["1-8BIT"], -1.5, 1.0)
     total = c.output("X + Y", 1.75, 1.0, bits=8, display=1)
-    for i in range(4):
-        c.wire(sx[f"OUT {'ABCD'[i]}"], add[f"A{i}"])
-        c.wire(sy[f"OUT {'ABCD'[i]}"], add[f"B{i}"])
-        c.wire(add[f"S{i}"], m[f"IN {'ABCDEFGH'[i]}"])
-    c.wire(add["COUT"], m["IN E"])
+    c.bundle([(sx[f"OUT {'ABCD'[i]}"], add[f"A{i}"]) for i in range(4)]
+             + [(sy[f"OUT {'ABCD'[i]}"], add[f"B{i}"]) for i in range(4)], -9.75, -6.25)
+    c.bundle([(add[f"S{i}"], m[f"IN {'ABCDEFGH'[i]}"]) for i in range(4)] + [(add["COUT"], m["IN E"])], -4.0, -2.5)
     c.wire(x, sx["IN"])
     c.wire(y, sy["IN"])
     c.wire(m["OUT"], total)
