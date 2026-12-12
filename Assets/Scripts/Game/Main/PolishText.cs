@@ -586,6 +586,10 @@ no graphics card with Vulkan = brak karty graficznej z Vulkanem
 no Vulkan driver = brak sterownika Vulkana
 not on this platform = nie na tym systemie
 Vulkan did not start = Vulkan się nie uruchomił
+A name cannot end with a space or a dot. = Nazwa nie może kończyć się spacją ani kropką.
+This name is reserved by the system. = Tej nazwy zabrania system.
+A built-in part already has this name. = Tak nazywa się już wbudowana część.
+Another chip already has this name. = Inny układ ma już tę nazwę.
 
 ";
 	}
