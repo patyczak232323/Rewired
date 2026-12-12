@@ -158,8 +158,8 @@ jobs:
   # Windows with IL2CPP: machine code instead of Mono's JIT, so the simulation runs faster.
   # Unity builds a Windows IL2CPP player only on Windows, so this one job runs on GitHub's
   # Windows machine (free for a public repository); everything else stays on the self-hosted
-  # runners. game-ci cannot activate a Personal licence on Windows, so Unity is installed here
-  # straight from Unity's servers and given the same licence file as the Linux builds.
+  # runners. game-ci's Windows image cannot activate a Personal licence, so Unity is installed
+  # here straight from Unity's servers and activated with the same secrets as the Linux builds.
   build_windows:
     name: Windows x64
     needs: [version]
@@ -196,14 +196,33 @@ jobs:
           Get-ChildItem "$root\Editor\Data\PlaybackEngines\windowsstandalonesupport\Variations" | Select-Object -ExpandProperty Name
           "UNITY_EXE=$root\Editor\Unity.exe" >> $env:GITHUB_ENV
 
-      - name: Unity licence
+      - name: Activate Unity
         shell: pwsh
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          if (-not $env:UNITY_LICENSE) { Write-Output "::error::Missing GitHub Actions secret: UNITY_LICENSE"; exit 1 }
-          New-Item -ItemType Directory -Force C:\ProgramData\Unity | Out-Null
-          [IO.File]::WriteAllText('C:\ProgramData\Unity\Unity_lic.ulf', $env:UNITY_LICENSE)
+          foreach ($name in 'UNITY_LICENSE', 'UNITY_EMAIL', 'UNITY_PASSWORD') {
+            if (-not (Get-Item "env:$name" -ErrorAction SilentlyContinue).Value) { Write-Output "::error::Missing GitHub Actions secret: $name"; exit 1 }
+          }
+          # A Personal licence is activated with its serial and the account, the way game-ci does
+          # it on Linux. The licence file carries the serial in DeveloperData (base64, after 4 bytes).
+          $m = [regex]::Match($env:UNITY_LICENSE, '<DeveloperData Value="([^"]+)"')
+          if (-not $m.Success) { Write-Output "::error::No serial in UNITY_LICENSE"; exit 1 }
+          $serial = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($m.Groups[1].Value)).Substring(4)
+          Write-Output "::add-mask::$serial"
+          $log = Join-Path $env:RUNNER_TEMP 'unity-activate.log'
+          for ($try = 1; $try -le 3; $try++) {
+            # Piped so PowerShell waits for Unity, a windowed program.
+            & $env:UNITY_EXE -batchmode -quit -nographics -serial $serial -username $env:UNITY_EMAIL -password $env:UNITY_PASSWORD -logFile $log | Out-Null
+            $code = $LASTEXITCODE
+            Select-String -Path $log -Pattern 'Licensing::Client\] (Successfully|Error)|activat' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+            if ($code -eq 0) { Write-Output "Unity activated"; exit 0 }
+            Write-Output "::warning::Activation failed (exit code $code), try $try"
+            Start-Sleep -Seconds (15 * $try)
+          }
+          exit 1
 
       - name: Compile the Windows player to machine code (IL2CPP)
         shell: bash
@@ -262,10 +281,18 @@ jobs:
           path: unity-build.log
           retention-days: 7
 
-      - name: Remove the licence file
+      - name: Return the Unity licence
         if: always()
         shell: pwsh
-        run: Remove-Item -Force -ErrorAction SilentlyContinue C:\ProgramData\Unity\Unity_lic.ulf
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          # Frees this machine's activation, as game-ci does after its builds.
+          if (-not $env:UNITY_EXE) { exit 0 }
+          $log = Join-Path $env:RUNNER_TEMP 'unity-return.log'
+          & $env:UNITY_EXE -batchmode -quit -nographics -returnlicense -username $env:UNITY_EMAIL -password $env:UNITY_PASSWORD -logFile $log | Out-Null
+          Write-Output "Return exit code: $LASTEXITCODE"
 
   build_android:
     name: Build Android ARM64 APK
