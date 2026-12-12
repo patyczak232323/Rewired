@@ -315,6 +315,50 @@ namespace DLS.Simulation
 			EndProfilingStep();
 		}
 
+		// Prepares for GpuSimulator to simulate the circuit from here on: every gate's pins hold
+		// its state, and no executor holds state of its own. False while the circuit is still
+		// powering on. After it, InvalidateTopology makes this simulator go on from the pins.
+		internal static bool TryHandOver(SimChip root)
+		{
+			if (!ReferenceEquals(topologyRoot, root) || needsInitialPropagation || needsPowerOnSettle || feedbackActivationPending) return false;
+
+			MaterializeOutermostFeedbackState(root);
+			RefreshAcceleratedInternals();
+			SetFeedbackRuntimeActiveRecursive(root, false);
+			acceleratedCombinationalChips.Clear();
+			topologyDirty = true;
+			return true;
+		}
+
+		// What RunSimulationStep does around a step, for a step that GpuSimulator runs.
+		internal static void BeginExternalStep(SimAudio newAudioState)
+		{
+			audioState = newAudioState;
+			audioState?.InitFrame();
+			SimulationProfiler.BeginStep();
+			SimulationBenchmark.BeginStep();
+		}
+
+		internal static void EndExternalStep(int deltaCycles, int gateEvaluations, bool converged)
+		{
+			LastDeltaCycles = deltaCycles;
+			LastGateEvaluations = gateEvaluations;
+			LastSignalPropagations = 0;
+			LastTargetResolutions = 0;
+			LastCacheHits = 0;
+			LastCacheMisses = 0;
+			LastJitHits = 0;
+			LastFeedbackJitHits = 0;
+			LastFeedbackJitSweeps = 0;
+			LastFeedbackJitFallbacks = 0;
+			LastSettleConverged = converged;
+			LastNonConvergenceDetails = converged ? string.Empty : "the circuit did not settle (simulated on the GPU)";
+
+			SimulationWaveformRecorder.Capture(Simulator.simulationFrame);
+			UpdateAudioState();
+			EndProfilingStep();
+		}
+
 		public static void UpdateInPausedState()
 		{
 			if (audioState == null) return;
@@ -1048,6 +1092,7 @@ namespace DLS.Simulation
 
 				if (deltaCycles >= maxDeltaCycles)
 				{
+					if (SettleOneAtATime()) return (true, deltaCycles);
 					TraceNonConvergence(maxDeltaCycles);
 					ClearWorkQueues();
 					return (false, deltaCycles);
@@ -1067,6 +1112,10 @@ namespace DLS.Simulation
 					int chipIndex = evaluationBatch[i];
 					if (!TryBeginChipEvaluation(chipIndex, currentEvaluationEpoch))
 					{
+						// Nothing of this delta was committed: evaluate all of it again.
+						pendingPinStates.Clear();
+						for (int k = 0; k < evaluationBatch.Count; k++) MarkDirty(evaluationBatch[k]);
+						if (SettleOneAtATime()) return (true, deltaCycles);
 						TraceRepeatedEvaluation(chipIndex);
 						ClearWorkQueues();
 						return (false, deltaCycles);
@@ -1102,6 +1151,40 @@ namespace DLS.Simulation
 			}
 
 			return (true, deltaCycles);
+		}
+
+		// Settles a circuit that keeps oscillating. Because all gates switch at the same moment,
+		// a latch set and reset at once flips both of its gates back and forth for ever, where
+		// in a real one the slightly faster gate wins. Giving up would leave its gates with
+		// outputs that contradict their inputs. Here gates take turns, oldest first (so always
+		// with the same result), which lets one win. False for a circuit that really oscillates,
+		// such as a ring of three inverters.
+		static bool SettleOneAtATime()
+		{
+			Queue<int> turn = new();
+			int budget = -1;
+			while (true)
+			{
+				DrainTargetQueue();
+				for (int i = 0; i < dirtyChips.Count; i++) turn.Enqueue(dirtyChips[i]);
+				dirtyChips.Clear();
+				if (turn.Count == 0) return true;
+
+				if (budget < 0) budget = Math.Max(MinPowerOnEvaluationBudget, turn.Count * 64);
+				if (budget-- == 0)
+				{
+					// Left as pending work, so the caller can name the suspects.
+					while (turn.Count > 0) dirtyChips.Add(turn.Dequeue());
+					return false;
+				}
+
+				int chipIndex = turn.Dequeue();
+				dirtyChipFlags[chipIndex] = false;
+				pendingPinStates.Clear();
+				EvaluateCombinationalChip(chipIndex);
+				LastGateEvaluations++;
+				CommitPendingOutputs();
+			}
 		}
 
 		static SimulationExecutionPath GetExecutionPath(SimChip chip)

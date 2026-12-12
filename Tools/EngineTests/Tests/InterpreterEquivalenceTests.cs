@@ -212,9 +212,21 @@ namespace DLS.Tests
 				chip.Wire(ChipBuilder.NandOutput(nq), new PinAddress(q, ChipBuilder.NandInB));
 				PinAddress latched = chip.Output("Q");
 				chip.Wire(ChipBuilder.NandOutput(q), latched);
+
+				var rom = Part(ChipType.Rom_256x16);
+				chip.Wire(x, ChipBuilder.Pin(rom.id, rom.ins[0]));
+				PinAddress high = chip.Output("RH", PinBitCount.Bit8), low8 = chip.Output("RL", PinBitCount.Bit8);
+				chip.Wire(ChipBuilder.Pin(rom.id, rom.outs[0]), high);
+				chip.Wire(ChipBuilder.Pin(rom.id, rom.outs[1]), low8);
 			}
 
-			return chip.Build();
+			ChipDescription description = chip.Build();
+			for (int i = 0; i < description.SubChips.Length; i++)
+			{
+				if (description.SubChips[i].Name != ChipTypeHelper.GetName(ChipType.Rom_256x16)) continue;
+				description.SubChips[i].InternalData = Enumerable.Range(0, 256).Select(address => (uint)(address * 251 + 7)).ToArray();
+			}
+			return description;
 		}
 
 		// The feedback executor settles by evaluating only what changed (GateProgram.Settle)
@@ -253,6 +265,69 @@ namespace DLS.Tests
 			Assert.IsTrue(CompareExecutors(description, library, new Random(3), expectNonConvergence: true));
 		}
 
+		// Eight copies of one circuit share words (LaneProgram). In the rings some lanes
+		// oscillate while others are still, so a run that does not converge hands a half-settled
+		// state back to single gates; crossed copies need wiring between their lanes.
+		[TestCase(false, false)]
+		[TestCase(false, true)]
+		[TestCase(true, false)]
+		[TestCase(true, true)]
+		public void SettlingMatchesFullSweepsWithLanes(bool rings, bool crossed)
+		{
+			ChipLibrary library = TestLibrary.Create();
+			ChipBuilder chip = new("Lanes");
+			PinAddress bus = chip.Input("D", PinBitCount.Bit8);
+			PinAddress enable = chip.Input("EN");
+			string splitName = ChipTypeHelper.GetName(ChipType.Split_8To1Bit);
+			string mergeName = ChipTypeHelper.GetName(ChipType.Merge_1To8Bit);
+			ChipDescription splitChip = library.GetChipDescription(splitName), mergeChip = library.GetChipDescription(mergeName);
+			int split = chip.Chip(splitName), merge = chip.Chip(mergeName);
+			chip.Wire(bus, new PinAddress(split, splitChip.InputPins[0].ID));
+			string nand = ChipTypeHelper.GetName(ChipType.Nand);
+
+			int[] first = new int[8], last = new int[8];
+			for (int i = 0; i < 8; i++)
+			{
+				PinAddress bit = new(split, splitChip.OutputPins[i].ID);
+				if (rings)
+				{
+					// Three inverters in a ring, running while the bit is high.
+					first[i] = chip.Chip(nand);
+					int second = chip.Nand(ChipBuilder.NandOutput(first[i]), ChipBuilder.NandOutput(first[i]));
+					last[i] = chip.Nand(ChipBuilder.NandOutput(second), ChipBuilder.NandOutput(second));
+					chip.Wire(bit, new PinAddress(first[i], ChipBuilder.NandInA));
+				}
+				else
+				{
+					// A latch that follows the bit while EN is high.
+					int set = chip.Nand(bit, enable);
+					int inverted = chip.Nand(bit, bit);
+					int reset = chip.Nand(ChipBuilder.NandOutput(inverted), enable);
+					first[i] = chip.Chip(nand);
+					last[i] = chip.Nand(ChipBuilder.NandOutput(first[i]), ChipBuilder.NandOutput(reset));
+					chip.Wire(ChipBuilder.NandOutput(set), new PinAddress(first[i], ChipBuilder.NandInA));
+				}
+			}
+
+			for (int i = 0; i < 8; i++)
+			{
+				// Crossed: the feedback comes from the next copy, which is another lane.
+				int from = crossed ? (i + 1) % 8 : i;
+				chip.Wire(ChipBuilder.NandOutput(last[from]), new PinAddress(first[i], ChipBuilder.NandInB));
+				chip.Wire(ChipBuilder.NandOutput(last[i]), new PinAddress(merge, mergeChip.InputPins[i].ID));
+			}
+
+			PinAddress output = chip.Output("Q", PinBitCount.Bit8);
+			chip.Wire(new PinAddress(merge, mergeChip.OutputPins[0].ID), output);
+			ChipDescription description = chip.Build();
+			library.NotifyChipSaved(description, false);
+
+			CompiledFeedbackProgram program = FeedbackJitCompiler.TryCompileStandalone(
+				RewiredEngine.BuildChip(description, library), description.Name);
+			Assert.IsNotNull(program.Lanes, "the copies should share words");
+			Assert.IsTrue(CompareExecutors(description, library, new Random(5), expectNonConvergence: rings && !crossed));
+		}
+
 		[Test]
 		public void SettlingMatchesFullSweepsOnEveryPrimitive()
 		{
@@ -279,7 +354,9 @@ namespace DLS.Tests
 			List<SimPin> settlePins = PrimitiveOutputs(settleRoot);
 			bool sawNonConvergence = false;
 
-			for (int step = 0; step < 200; step++)
+			// Full sweeps of a whole RAM are slow.
+			int steps = Math.Clamp(60000 / program.PrimitiveNodeCount, 4, 200);
+			for (int step = 0; step < steps; step++)
 			{
 				for (int i = 0; i < sweepRoot.InputPins.Length; i++)
 				{
@@ -305,7 +382,7 @@ namespace DLS.Tests
 				settling.MaterializeState();
 				for (int i = 0; i < sweepPins.Count; i++)
 				{
-					Assert.AreEqual(sweepPins[i].State, settlePins[i].State, $"{at}: gate output {i}");
+					if (sweepPins[i].State != settlePins[i].State) Assert.Fail($"{at}: gate output {i}");
 				}
 			}
 

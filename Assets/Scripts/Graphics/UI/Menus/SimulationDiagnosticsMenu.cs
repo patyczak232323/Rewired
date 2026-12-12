@@ -224,7 +224,9 @@ namespace DLS.Graphics
 				theme,
 				line,
 				"ACCELERATION",
-				$"LUT {diag.CacheHits}   JIT {diag.JitHits}   FB {diag.FeedbackJitHits}",
+				GpuSimulator.SelectedDevice.Length > 0 && GpuSimulator.Status.Length > 0
+					? $"{GpuSimulator.Status}   gates {GpuSimulator.GateCount}"
+					: $"LUT {diag.CacheHits}   JIT {diag.JitHits}   FB {diag.FeedbackJitHits}",
 				secondary,
 				leftColumnWidth - innerPad * 2f);
 

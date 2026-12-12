@@ -84,6 +84,8 @@ namespace DLS.Game
 		public static void SaveAppSettings(AppSettings settings)
 		{
 			ActiveAppSettings = AppSettings.Normalize(settings);
+			Simulation.GpuSimulator.SelectedDevice = ActiveAppSettings.GpuSimulationDevice;
+			Simulation.GpuSimulator.Mode = ActiveAppSettings.GpuSimulationMode == (int)Simulation.GpuMode.EveryGate ? Simulation.GpuMode.EveryGate : Simulation.GpuMode.Auto;
 			Saver.SaveAppSettings(ActiveAppSettings);
 		}
 
@@ -110,6 +112,8 @@ namespace DLS.Game
 			newSettings = AppSettings.Normalize(newSettings);
 			// Save new settings
 			ActiveAppSettings = newSettings;
+			Simulation.GpuSimulator.SelectedDevice = newSettings.GpuSimulationDevice;
+			Simulation.GpuSimulator.Mode = newSettings.GpuSimulationMode == (int)Simulation.GpuMode.EveryGate ? Simulation.GpuMode.EveryGate : Simulation.GpuMode.Auto;
 			Saver.SaveAppSettings(newSettings);
 			// Apply settings to app. Window size and mode are desktop settings: on a phone
 			// SetResolution fixes the drawing surface to the size the screen had at start-up, so
@@ -131,6 +135,7 @@ namespace DLS.Game
 
 		public static void CreateOrLoadProject(string projectName, string startupChipName = "")
 		{
+			SpeedTest.Stop();
 			if (Loader.ProjectExists(projectName)) ActiveProject = LoadProject(projectName);
 			else ActiveProject = CreateProject(projectName);
 			ApplySharedClockSpeed(ActiveProject);

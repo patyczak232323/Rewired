@@ -697,6 +697,8 @@ namespace DLS.Simulation
 			modificationQueue.Enqueue(command);
 		}
 
+		internal static bool HasPendingModifications => !modificationQueue.IsEmpty;
+
 		// Note: this should only be called from the sim thread
 		public static bool ApplyModifications()
 		{

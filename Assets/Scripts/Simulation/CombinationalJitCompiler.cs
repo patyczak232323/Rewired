@@ -210,6 +210,18 @@ namespace DLS.Simulation
 			int[] topologicalOrder = TopologicalSort(indegree, outgoing);
 			if (topologicalOrder == null || topologicalOrder.Length != nodes.Length) return null;
 
+			// How many gates the longest path from an input to an output passes through.
+			int depth = 0;
+			int[] nodeDepth = new int[nodes.Length];
+			foreach (int nodeIndex in topologicalOrder)
+			{
+				foreach (SignalRef input in nodes[nodeIndex].Inputs)
+				{
+					if (input.ProducerNode >= 0) nodeDepth[nodeIndex] = Math.Max(nodeDepth[nodeIndex], nodeDepth[input.ProducerNode]);
+				}
+				depth = Math.Max(depth, ++nodeDepth[nodeIndex]);
+			}
+
 			SignalRef[] rootOutputs = new SignalRef[root.OutputPins.Length];
 			for (int i = 0; i < root.OutputPins.Length; i++) rootOutputs[i] = resolver.Resolve(root.OutputPins[i]);
 
@@ -233,6 +245,7 @@ namespace DLS.Simulation
 				root.InputPins.Length,
 				root.OutputPins.Length,
 				primitiveChips.Count,
+				depth,
 				timer.Elapsed.TotalMilliseconds);
 		}
 
@@ -840,6 +853,7 @@ namespace DLS.Simulation
 		public readonly int InputCount;
 		public readonly int OutputCount;
 		public readonly int PrimitiveNodeCount;
+		public readonly int Depth;
 		public readonly double CompileMilliseconds;
 
 		public CompiledCombinationalProgram(
@@ -849,6 +863,7 @@ namespace DLS.Simulation
 			int inputCount,
 			int outputCount,
 			int primitiveNodeCount,
+			int depth,
 			double compileMilliseconds)
 		{
 			this.blocks = blocks;
@@ -857,6 +872,7 @@ namespace DLS.Simulation
 			InputCount = inputCount;
 			OutputCount = outputCount;
 			PrimitiveNodeCount = primitiveNodeCount;
+			Depth = depth;
 			CompileMilliseconds = compileMilliseconds;
 		}
 
@@ -874,6 +890,7 @@ namespace DLS.Simulation
 		readonly uint[] outputs;
 
 		public int PrimitiveNodeCount => program.PrimitiveNodeCount;
+		public int Depth => program.Depth;
 		public double CompileMilliseconds => program.CompileMilliseconds;
 
 		public CompiledChipExecutor(CompiledCombinationalProgram program)
