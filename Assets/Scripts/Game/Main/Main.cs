@@ -70,7 +70,9 @@ namespace DLS.Game
 				if (project == null) return false;
 
 				TextAsset[] chips = Resources.LoadAll<TextAsset>($"{folder}/Chips");
-				BundledProjectInstaller.Install(name, project.text, chips.Select(c => c.text));
+				// Unity drops the extension of a text asset; the programs are all .txt files
+				TextAsset[] programs = Resources.LoadAll<TextAsset>($"{folder}/Programs");
+				BundledProjectInstaller.Install(name, project.text, chips.Select(c => c.text), programs.Select(p => (p.name + ".txt", p.text)));
 				return true;
 			}
 			catch (Exception e)

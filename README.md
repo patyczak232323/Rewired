@@ -55,12 +55,13 @@ The app checks for new releases on startup and can update itself on Windows, Lin
 
 ## Example projects
 
-Four projects get installed the first time you start Rewired. All of them are NAND gates all the way down.
+Three projects get installed the first time you start Rewired. All of them are NAND gates all the way down, built the way you would build them by hand: small chips first, each one drawn with its inputs on the left, its outputs on the right and its wires along the grid, then bigger chips made of those.
 
-- **Snake**: a small processor (PIX6) driving the 64×64 screen. Open it, press run, use W A S D.
-- **CPU8**: an 8-bit single-cycle CPU with its own ROM and RAM.
-- **Core8**: an 8-bit processor core.
-- **PIX8**: an 8-bit computer built part by part (ALU with a multiplier, RAM, stack, subroutines, screen, keys, sound), running a 3D cube you turn with W A S D. The parts and the instruction set are described in [`Tools/EngineTests/Fixtures/Examples/PIX8`](Tools/EngineTests/Fixtures/Examples/PIX8/README.md).
+- **Basics**: from NAND gates to NOT, AND, OR, XOR and a multiplexer, then half and full adders and a 4-bit adder, an SR latch, a D latch, a D flip-flop, counters and a 7-segment decoder. The BASICS chip tries them out with switches and a display.
+- **Clock**: a digital clock, HH:MM:SS on six 7-segment digits, ticking once a second. H and M move the hours and minutes on, R starts again at 00:00:00.
+- **Computer**: an 8-bit computer playing Snake on a 16×16 colour screen (W A S D, R to restart). A single-cycle CPU (ALU, registers A and X, flags, program counter, a control unit made of a decoder and gates), 64 bytes of RAM made of flip-flops, a program ROM, a random number generator and a score display. The program is `Programs/snake.txt` in the project's folder: hex words with the assembly as comments, so you can change it and load it into the ROM again.
+
+The chips are made by [`Tools/ExampleBuilder`](Tools/ExampleBuilder/README.md) from layouts written by hand; it also holds the instruction set and the assembler of the Computer.
 
 ## Programs and ports
 
@@ -163,19 +164,19 @@ On the desktop and Android the simulation runs on its own thread and paces itsel
 
 The speed is set in Preferences as one **clock speed in Hz**, or **MAX** for no limit. Projects keep storing it the way Digital Logic Sim does, as steps per second plus steps per clock tick (the clock changes level every that many steps), and the Hz value is converted with the project's steps per clock tick. Every step settles the whole circuit, so steps between clock edges do no work and only the clock speed decides how fast a circuit runs. Steps per clock tick is no longer shown; it stays as saved because PULSE chips count their length in steps. MAX is stored as the largest step rate, so older versions open such a project as "as fast as possible" as well.
 
-There is one clock speed for all projects, kept in the app settings (2 Hz to start with). In Preferences, **Clock speed for** says whether the project follows it (**All Projects**) or has a speed of its own (**This Project**). The examples have their own: Snake is a game and runs at 4000 Hz, CPU8 and Core8 at 10 Hz. A project saved by an older version keeps its own speed when it differs from the shared one, so updating never changes how fast a project runs. The project file still stores the step rate it runs at, so older versions open it at the same speed.
+There is one clock speed for all projects, kept in the app settings (2 Hz to start with). In Preferences, **Clock speed for** says whether the project follows it (**All Projects**) or has a speed of its own (**This Project**). The examples have their own: the Computer runs its program at 2000 Hz, the Clock ticks once a second. A project saved by an older version keeps its own speed when it differs from the shared one, so updating never changes how fast a project runs. The project file still stores the step rate it runs at, so older versions open it at the same speed.
 
 The main thread reads the keyboard once a frame and publishes the held keys as an **immutable snapshot**. The simulation thread asks about every KEY chip on every step and only reads that reference, so the two threads never wait on a lock for it.
 
 ### Measured speed
 
-The engine tests in `Tools/EngineTests` include benchmarks of the bundled projects. Measured with .NET 8 on an x86-64 Linux machine (release build, median of 7 runs). A phone is slower in absolute terms, but the ratios between the paths carry over:
+The engine tests in `Tools/EngineTests` include benchmarks of the bundled projects. Measured with .NET 8 on an x86-64 Linux machine (release build). A phone is slower in absolute terms, but the ratios between the paths carry over:
 
 | Project | IL2CPP before (LUT only) | IL2CPP now (interpreter) | Desktop (JIT) |
 | --- | ---: | ---: | ---: |
-| Snake | 24,200 steps/s | 49,200 steps/s (2.0×) | 40,200 steps/s |
-| CPU8 | 710 steps/s | 6,570 steps/s (9.3×) | 11,100 steps/s |
-| Core8 | 61,300 steps/s | 174,500 steps/s (2.8×) | 138,200 steps/s |
+| Basics | 102,200 steps/s | 260,800 steps/s (2.6×) | 276,100 steps/s |
+| Clock | 41,800 steps/s | 55,500 steps/s (1.3×) | 56,600 steps/s |
+| Computer | 1,940 steps/s | 10,900 steps/s (5.6×) | 11,600 steps/s |
 
 ### Tests
 
