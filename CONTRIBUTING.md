@@ -38,7 +38,7 @@ Then open the folder in Unity Hub.
 
 Release builds run on GitHub Actions on self-hosted runners (`Tools/SelfHostedRunners` has the setup script). The workflows need `UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`, and for Android `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEYALIAS_NAME`, `ANDROID_KEYALIAS_PASS`.
 
-- Every push to `main` updates the `android-unofficial` pre-release with fresh builds (`unofficial-build.yml`).
+- Every push to `main` builds every platform (`unofficial-build.yml`) and keeps the builds as artifacts of the run. The `android-unofficial` pre-release is updated only by running that workflow by hand on `main` with "publish" ticked.
 - Changes to the engine run the engine tests (`engine-tests.yml`, see [Engine tests](#engine-tests)).
 - `pages.yml` publishes the website in `site/` to GitHub Pages, with the browser build from the latest release under `play/`. It runs after every release and when `site/` changes.
 - For a release: bump the version in `VERSION`, `Main.RewiredVersion` and `bundleVersion` in `ProjectSettings/ProjectSettings.asset`, merge to `main` and run `release.yml` (or push a `v*` tag matching `VERSION`).

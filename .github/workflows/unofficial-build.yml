@@ -1,7 +1,15 @@
 name: Unofficial All-Platform Build
 
 on:
+  # A push to main and a manual run only build every platform and keep the builds as
+  # artifacts. The unofficial release is published only from a manual run on main with
+  # "publish" ticked: releases are made on purpose, never by a merge.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the builds as the unofficial pre-release (main only)"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -502,9 +510,9 @@ jobs:
     name: Publish one unofficial release
     runs-on: [self-hosted, trusted]
     needs: [desktop, windows, android, webgl]
-    # A manual run on another branch only checks that every platform builds.
+    # Only a manual run on main with "publish" ticked releases (see the top of the file).
     # WebGL is experimental: a failed WebGL build must not block the other platforms.
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
 
     steps:
       - name: Download all builds
