@@ -1,8 +1,9 @@
 name: Engine tests
 
 # Builds the simulation engine and the save system with plain .NET (no Unity) and runs
-# Tools/EngineTests. Runs on GitHub-hosted runners only: it needs no Unity licence, and the
-# self-hosted machine stays free for the Unity builds that share it.
+# Tools/EngineTests. Runs on the owner's self-hosted machine, inside a .NET container so the
+# runner needs no root and nothing is installed on the host. Pull requests from forks are
+# code from outside: they never reach the self-hosted machine and run on GitHub's runners.
 on:
   push:
     branches:
@@ -30,21 +31,26 @@ concurrency:
 jobs:
   tests:
     name: Tests and benchmarks
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '"ubuntu-latest"' || '["self-hosted", "trusted"]') }}
+    timeout-minutes: 25
+    # Ubuntu 24.04 with the .NET 8 SDK, the same system as GitHub's ubuntu-latest.
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:8.0-noble
+      options: --memory 16g
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-
       # The Verilog export tests simulate the exported designs; without it they are skipped.
-      - name: Install Icarus Verilog
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends iverilog
+      # lavapipe (mesa-vulkan-drivers) is a Vulkan driver that runs on the processor.
+      - name: Install Icarus Verilog and lavapipe
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends iverilog libvulkan1 mesa-vulkan-drivers
 
       - name: Build
         run: dotnet build Tools/EngineTests -nologo
@@ -64,9 +70,7 @@ jobs:
         env:
           REWIRED_GPU_ANY_DEVICE: "1"
           REWIRED_GPU_REQUIRED: "1"
-        run: |
-          sudo apt-get install -y -q --no-install-recommends libvulkan1 mesa-vulkan-drivers
-          dotnet test Tools/EngineTests --no-build -nologo --filter "FullyQualifiedName~GpuSimulatorTests"
+        run: dotnet test Tools/EngineTests --no-build -nologo --filter "FullyQualifiedName~GpuSimulatorTests"
 
       # In their own process: building large lookup tables in the background would otherwise
       # slow the tests down and the timings would mean less.

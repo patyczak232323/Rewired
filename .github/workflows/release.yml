@@ -18,7 +18,7 @@ concurrency:
 jobs:
   version:
     name: Check the tag matches VERSION
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, trusted]
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -69,7 +69,9 @@ jobs:
         run: |
           # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
           work="$(readlink -f "$RUNNER_WORKSPACE/..")"
-          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$(id -u):$(id -g)" /w
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -152,7 +154,9 @@ jobs:
           # Unity runs in Docker as root and also writes into the action's own folder under
           # _work/_actions, which the runner must delete before the next job can start.
           work="$(readlink -f "$RUNNER_WORKSPACE/..")"
-          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$(id -u):$(id -g)" /w
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
 
   build_android:
     name: Build Android ARM64 APK
@@ -167,7 +171,9 @@ jobs:
         run: |
           # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
           work="$(readlink -f "$RUNNER_WORKSPACE/..")"
-          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$(id -u):$(id -g)" /w
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -271,7 +277,9 @@ jobs:
           # Unity runs in Docker as root and also writes into the action's own folder under
           # _work/_actions, which the runner must delete before the next job can start.
           work="$(readlink -f "$RUNNER_WORKSPACE/..")"
-          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$(id -u):$(id -g)" /w
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
 
       - name: Remove the signing key from the runner
         if: always()
@@ -280,23 +288,34 @@ jobs:
           # unity-builder writes the decoded keystore into the project folder.
           find . -maxdepth 2 -name 'rewired.keystore' -print -delete || true
 
-  # The WebGL editor image is large; pulling it filled the self-hosted host's Docker
-  # disk and killed the other Unity jobs there, so WebGL builds on a GitHub-hosted runner.
+  # The WebGL editor image is large; the runners' Docker keeps its images on the RAID array
+  # (/mnt/raid/github-runners-docker), so it no longer fills the system disk.
   build_webgl:
     name: WebGL (browser)
     needs: [version]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, trusted]
     timeout-minutes: 90
 
     steps:
-      - name: Free disk space for the Unity image
+      - name: Restore workspace ownership
+        shell: bash
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force
-          df -h /
+          # Self-hosted workspaces persist between jobs; fix files left by an earlier Unity container.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Keep Unity's Library folder between jobs on this runner instead of
+          # restoring it from the GitHub cache; the next step removes everything else.
+          clean: false
+
+      - name: Remove untracked files except Unity Library
+        shell: bash
+        run: git clean -ffdx -e /Library
 
       - name: Build with Unity
         uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4.8.2
@@ -314,7 +333,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo chown -R "$(id -u):$(id -g)" build
           tar -C build/WebGL -cf "$GITHUB_WORKSPACE/DLSRewired-WebGL.tar" .
 
       - name: Upload packaged build
@@ -325,9 +343,20 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Restore workspace ownership
+        if: always()
+        shell: bash
+        run: |
+          # Unity runs in Docker and also writes into the action's own folder under
+          # _work/_actions, which the runner must delete before the next job can start.
+          work="$(readlink -f "$RUNNER_WORKSPACE/..")"
+          # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
+          owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
+          docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
   release:
     name: Publish GitHub Release
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, trusted]
     needs: [version, build, build_android, build_webgl]
     # Android is experimental: a failed APK build must not block the desktop release.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
