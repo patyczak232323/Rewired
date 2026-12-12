@@ -27,9 +27,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - targetPlatform: StandaloneWindows64
-            label: Windows x64
-            packageName: DLSRewired-Windows-x64
           - targetPlatform: StandaloneLinux64
             label: Linux x86_64
             packageName: DLSRewired-Linux-x86_64
@@ -76,8 +73,8 @@ jobs:
         if: matrix.targetPlatform == 'StandaloneLinux64'
         shell: bash
         run: |
-          # The simulation runs about twice as fast as under Mono's JIT. Windows stays on Mono:
-          # its IL2CPP player can only be built on Windows.
+          # The simulation runs about twice as fast as under Mono's JIT. The Windows player is
+          # compiled the same way, on GitHub's Windows machine (the Windows job below).
           settings=ProjectSettings/ProjectSettings.asset
           perl -0pi -e 's/(\n  scriptingBackend:\n    Standalone: )\d/${1}1/; s/(\n  il2cppCompilerConfiguration:\n    Standalone: )\d/${1}2/; s/(\n  il2cppCodeGeneration:\n    Standalone: )\d/${1}0/' "$settings"
           grep -A1 -E '^  (scriptingBackend|il2cppCompilerConfiguration|il2cppCodeGeneration):' "$settings"
@@ -129,6 +126,144 @@ jobs:
           # Rootless Docker maps the container's root to the runner user, so chown to 0:0 there.
           owner="$(id -u):$(id -g)"; case "$(docker info --format '{{.SecurityOptions}}')" in *rootless*) owner=0:0 ;; esac
           docker run --rm -v "$work:/w" alpine:3.20 chown -R "$owner" /w
+
+  # Windows with IL2CPP: machine code instead of Mono's JIT, so the simulation runs faster.
+  # Unity builds a Windows IL2CPP player only on Windows, so this one job runs on GitHub's
+  # Windows machine (free for a public repository); everything else stays on the self-hosted
+  # runners. game-ci's Windows image cannot activate a Personal licence, so Unity is installed
+  # here straight from Unity's servers and activated with the same secrets as the Linux builds.
+  windows:
+    name: Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Keep line endings as in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Unity with Windows IL2CPP support
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The editor of ProjectSettings/ProjectVersion.txt, e.g. "6000.0.46f1 (fb93bc360d3a)".
+          $m = Select-String -Path ProjectSettings/ProjectVersion.txt -Pattern 'm_EditorVersionWithRevision: (\S+) \((\w+)\)'
+          $version = $m.Matches[0].Groups[1].Value
+          $changeset = $m.Matches[0].Groups[2].Value
+          $base = "https://download.unity3d.com/download_unity/$changeset"
+          $root = "C:\Unity\$version"
+          $editor = Join-Path $env:RUNNER_TEMP 'UnitySetup.exe'
+          $il2cpp = Join-Path $env:RUNNER_TEMP 'UnityIl2cpp.exe'
+          curl.exe -fsSL --retry 3 -o $editor "$base/Windows64EditorInstaller/UnitySetup64-$version.exe"
+          curl.exe -fsSL --retry 3 -o $il2cpp "$base/TargetSupportInstaller/UnitySetup-Windows-IL2CPP-Support-for-Editor-$version.exe"
+          Start-Process -Wait -FilePath $editor -ArgumentList '/S', "/D=$root"
+          Start-Process -Wait -FilePath $il2cpp -ArgumentList '/S', "/D=$root"
+          Remove-Item $editor, $il2cpp
+          if (-not (Test-Path "$root\Editor\Unity.exe")) { throw "Unity $version was not installed" }
+          Get-ChildItem "$root\Editor\Data\PlaybackEngines\windowsstandalonesupport\Variations" | Select-Object -ExpandProperty Name
+          "UNITY_EXE=$root\Editor\Unity.exe" >> $env:GITHUB_ENV
+
+      - name: Activate Unity
+        shell: pwsh
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          foreach ($name in 'UNITY_LICENSE', 'UNITY_EMAIL', 'UNITY_PASSWORD') {
+            if (-not (Get-Item "env:$name" -ErrorAction SilentlyContinue).Value) { Write-Output "::error::Missing GitHub Actions secret: $name"; exit 1 }
+          }
+          # A Personal licence is activated with its serial and the account, the way game-ci does
+          # it on Linux. The licence file carries the serial in DeveloperData (base64, after 4 bytes).
+          $m = [regex]::Match($env:UNITY_LICENSE, '<DeveloperData Value="([^"]+)"')
+          if (-not $m.Success) { Write-Output "::error::No serial in UNITY_LICENSE"; exit 1 }
+          $serial = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($m.Groups[1].Value)).Substring(4)
+          Write-Output "::add-mask::$serial"
+          $log = Join-Path $env:RUNNER_TEMP 'unity-activate.log'
+          for ($try = 1; $try -le 3; $try++) {
+            # Piped so PowerShell waits for Unity, a windowed program.
+            & $env:UNITY_EXE -batchmode -quit -nographics -serial $serial -username $env:UNITY_EMAIL -password $env:UNITY_PASSWORD -logFile $log | Out-Null
+            $code = $LASTEXITCODE
+            Select-String -Path $log -Pattern 'Licensing::Client\] (Successfully|Error)|activat' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+            if ($code -eq 0) { Write-Output "Unity activated"; exit 0 }
+            Write-Output "::warning::Activation failed (exit code $code), try $try"
+            Start-Sleep -Seconds (15 * $try)
+          }
+          exit 1
+
+      - name: Compile the Windows player to machine code (IL2CPP)
+        shell: bash
+        run: |
+          settings=ProjectSettings/ProjectSettings.asset
+          perl -0pi -e 's/(\r?\n  scriptingBackend:\r?\n    Standalone: )\d/${1}1/; s/(\r?\n  il2cppCompilerConfiguration:\r?\n    Standalone: )\d/${1}2/; s/(\r?\n  il2cppCodeGeneration:\r?\n    Standalone: )\d/${1}0/' "$settings"
+          grep -A1 -E '^  (scriptingBackend|il2cppCompilerConfiguration|il2cppCodeGeneration):' "$settings"
+          grep -A1 '^  scriptingBackend:' "$settings" | grep -q 'Standalone: 1'
+
+      - name: Build with Unity
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'build\StandaloneWindows64\DLSRewired.exe'
+          $log = Join-Path $PWD 'unity-build.log'
+          $unity = Start-Process -Wait -PassThru -NoNewWindow -FilePath $env:UNITY_EXE -ArgumentList `
+            '-batchmode', '-quit', '-nographics', '-projectPath', "`"$PWD`"", '-buildTarget', 'Win64', `
+            '-buildWindows64Player', "`"$out`"", '-logFile', "`"$log`""
+          Select-String -Path $log -Pattern 'error CS|Build Finished|Build completed|Exiting batchmode|licen' | Select-Object -Last 40 | ForEach-Object { $_.Line }
+          if ($unity.ExitCode -ne 0 -or -not (Test-Path $out)) {
+            Get-Content $log -Tail 150
+            Write-Output "::error::Unity build failed (exit code $($unity.ExitCode))"
+            exit 1
+          }
+
+      - name: Speed test
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # The example projects on the processor, steps per second (Settings > Speed test).
+          $report = Join-Path $env:RUNNER_TEMP 'speed.txt'
+          $game = Start-Process -PassThru -FilePath build\StandaloneWindows64\DLSRewired.exe -ArgumentList '-batchmode', '-speed-test', "`"$report`""
+          if (-not $game.WaitForExit(600000)) { $game.Kill(); throw "The speed test did not finish" }
+          Get-Content $report
+
+      - name: Package build
+        shell: bash
+        run: |
+          set -euo pipefail
+          # IL2CPP leaves its debug files next to the player; they are not part of the game.
+          tar -C build/StandaloneWindows64 --exclude='./*_BackUpThisFolder_ButDontShipItWithYourGame' -cf DLSRewired-Windows-x64.tar .
+          tar -tf DLSRewired-Windows-x64.tar | head -20
+
+      - name: Upload packaged build
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-DLSRewired-Windows-x64
+          path: DLSRewired-Windows-x64.tar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the Unity log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-log-windows
+          path: unity-build.log
+          retention-days: 7
+
+      - name: Return the Unity licence
+        if: always()
+        shell: pwsh
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          # Frees this machine's activation, as game-ci does after its builds.
+          if (-not $env:UNITY_EXE) { exit 0 }
+          $log = Join-Path $env:RUNNER_TEMP 'unity-return.log'
+          & $env:UNITY_EXE -batchmode -quit -nographics -returnlicense -username $env:UNITY_EMAIL -password $env:UNITY_PASSWORD -logFile $log | Out-Null
+          Write-Output "Return exit code: $LASTEXITCODE"
 
   android:
     name: Android ARM64
@@ -366,10 +501,10 @@ jobs:
   release:
     name: Publish one unofficial release
     runs-on: [self-hosted, trusted]
-    needs: [desktop, android, webgl]
+    needs: [desktop, windows, android, webgl]
     # A manual run on another branch only checks that every platform builds.
     # WebGL is experimental: a failed WebGL build must not block the other platforms.
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.desktop.result == 'success' && needs.android.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
 
     steps:
       - name: Download all builds

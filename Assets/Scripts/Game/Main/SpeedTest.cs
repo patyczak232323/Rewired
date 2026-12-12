@@ -30,6 +30,27 @@ namespace DLS.Game
 
 		public static string ReportPath => Path.Combine(SavePaths.AllData, "SpeedTest.txt");
 
+		// "-speed-test <file>" on the command line: measure on the processor at start-up, write
+		// the report to the file and quit. CI uses it to compare players (IL2CPP against Mono).
+		static string commandLineReport;
+
+		public static void StartFromCommandLine()
+		{
+			string[] args = Environment.GetCommandLineArgs();
+			int i = Array.FindIndex(args, a => string.Equals(a, "-speed-test", StringComparison.OrdinalIgnoreCase));
+			if (i < 0 || i + 1 >= args.Length) return;
+			commandLineReport = args[i + 1];
+			Start(string.Empty);
+		}
+
+		public static void UpdateCommandLine()
+		{
+			if (commandLineReport == null || Running) return;
+			File.WriteAllText(commandLineReport, report + "\n");
+			commandLineReport = null;
+			Application.Quit();
+		}
+
 		public static void Start(string device)
 		{
 			if (Running) return;
