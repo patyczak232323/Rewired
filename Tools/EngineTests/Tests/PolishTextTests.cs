@@ -50,6 +50,7 @@ namespace DLS.Tests
 		[TestCase("4 bits", "4 bity")]
 		[TestCase("Computer  •  not saved", "Computer  •  niezapisane")]
 		[TestCase("v1.0.0  •  12 Dec 2026", "v1.0.0  •  12 gru 2026")]
+		[TestCase("Only on the processor here: no Vulkan driver.", "Tu tylko na procesorze: brak sterownika Vulkana.")]
 		[TestCase("Are you sure you want to delete this chip? It is used by the CURRENT CHIP and 3 others.", "Na pewno usunąć ten układ? Używają go otwarty układ i 3 inne.")]
 		public void ComposedTextsAreTranslated(string english, string polish) => Assert.AreEqual(polish, Polish(english));
 

@@ -50,6 +50,7 @@ namespace DLS.Simulation
 					{
 						devices = Array.Empty<Device>();
 						problem = e.Message;
+						UnityEngine.Debug.LogWarning("No graphics card for the simulation: " + e.Message);
 					}
 
 					return devices;

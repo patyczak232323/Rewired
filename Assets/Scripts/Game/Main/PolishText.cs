@@ -52,7 +52,7 @@ Resolution = Rozdzielczość
 The size of the window. = Rozmiar okna.
 Turn full screen off to choose. = Wyłącz pełny ekran, żeby wybrać.
 Full screen = Pełny ekran
-MAXIMIZED = Okno
+MAXIMIZED = Duże okno
 BORDERLESS = Bez ramki
 EXCLUSIVE = Wyłączny
 VSync = Synchronizacja (VSync)
@@ -582,6 +582,10 @@ Unrecognized project format. = Nieznany format projektu.
 SET KEY = Ustaw klawisz
 EDIT CHIP = Edytuj układ
 MORE = Więcej
+no graphics card with Vulkan = brak karty graficznej z Vulkanem
+no Vulkan driver = brak sterownika Vulkana
+not on this platform = nie na tym systemie
+Vulkan did not start = Vulkan się nie uruchomił
 
 ";
 	}

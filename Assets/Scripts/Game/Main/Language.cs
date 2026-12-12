@@ -145,6 +145,7 @@ namespace DLS.Game
 			Pattern(@"^output of this chip, (.+)$", m => "wyjście tego układu, " + Translate(m.Groups[1].Value)),
 			Pattern(@"^Delete (.+)\?$", m => $"Usunąć {m.Groups[1].Value}?"),
 			Pattern(@"^v(\S+)  •  (\d+) ([A-Z][a-z]{2}) (\d{4})$", m => $"v{m.Groups[1].Value}  •  {m.Groups[2].Value} {Rest(" " + m.Groups[3].Value).Trim()} {m.Groups[4].Value}"),
+			Pattern(@"^Only on the processor here: (.+)\.$", m => $"Tu tylko na procesorze: {Translate(m.Groups[1].Value)}."),
 			Pattern(@"^(.*)  •  not saved$", m => m.Groups[1].Value + "  •  niezapisane"),
 			Pattern(@"^STOPPED: (.+)$", m => "Zatrzymano: " + m.Groups[1].Value),
 			Pattern(@"^TAP THE BOARD TO PLACE (.+)$", m => "Stuknij planszę, żeby postawić: " + PlacingWhat(m.Groups[1].Value)),
