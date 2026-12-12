@@ -479,7 +479,7 @@ namespace DLS.Tests
 		}
 
 		// Whatever it decides, the circuit has to go on as if nothing happened.
-		[TestCase("Clock")]
+		// Not the Clock: it is so small that AUTO keeps it on the processor without trying the card.
 		[TestCase("Computer")]
 		public void AutomaticChoiceChangesNothing(string project)
 		{
